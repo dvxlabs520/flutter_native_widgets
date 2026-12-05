@@ -15,8 +15,14 @@ Generado por flutter_native_widgets fnw. Widget: `flutter_native_widgets.order`.
 4. En el `Info.plist` de la app (Runner) añade:
    - `FlutterNativeWidgetsAppGroup` = `group.flutter_native_widgets`
    - `FlutterNativeWidgetsWidgetKind` = `OrderWidget`
-5. En Build Phases del target de la app, la fase "Embed App Extensions"
+5. Incluye `PrivacyInfo.xcprivacy` como recurso del target de la extensión:
+   la extensión lee UserDefaults del App Group —API de motivo requerido— y
+   debe declararlo ella misma (motivo 1C8F.1). Los manifiestos de privacidad
+   son por destino y Apple los fusiona en el informe: NO sustituyas el de la
+   app ni el del plugin. Si tu extensión ya tenía uno propio, conserva sus
+   motivos y añade `NSPrivacyAccessedAPICategoryUserDefaults` con 1C8F.1.
+6. En Build Phases del target de la app, la fase "Embed App Extensions"
    debe ir ANTES de "Thin Binary" (script de Flutter).
-6. El valor se persiste con `CounterHostApi.update` (plugin
+7. El valor se persiste con `CounterHostApi.update` (plugin
    flutter_native_widgets) antes de solicitar el refresco; la extensión lo
    lee del App Group aunque la app esté cerrada.

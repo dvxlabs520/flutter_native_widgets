@@ -320,17 +320,54 @@ Generado por flutter_native_widgets fnw. Widget: `${ir.id}`.
 4. En el `Info.plist` de la app (Runner) añade:
    - `FlutterNativeWidgetsAppGroup` = `$appGroup`
    - `FlutterNativeWidgetsWidgetKind` = `$widget`
-5. En Build Phases del target de la app, la fase "Embed App Extensions"
+5. Incluye `PrivacyInfo.xcprivacy` como recurso del target de la extensión:
+   la extensión lee UserDefaults del App Group —API de motivo requerido— y
+   debe declararlo ella misma (motivo 1C8F.1). Los manifiestos de privacidad
+   son por destino y Apple los fusiona en el informe: NO sustituyas el de la
+   app ni el del plugin. Si tu extensión ya tenía uno propio, conserva sus
+   motivos y añade `NSPrivacyAccessedAPICategoryUserDefaults` con 1C8F.1.
+6. En Build Phases del target de la app, la fase "Embed App Extensions"
    debe ir ANTES de "Thin Binary" (script de Flutter).
-6. El valor se persiste con `CounterHostApi.update` (plugin
+7. El valor se persiste con `CounterHostApi.update` (plugin
    flutter_native_widgets) antes de solicitar el refresco; la extensión lo
    lee del App Group aunque la app esté cerrada.
+''';
+
+  // La extensión lee UserDefaults(suiteName:) del App Group —API de motivo
+  // requerido de Apple— y como binario independiente necesita su propio
+  // manifiesto de privacidad (1C8F.1: acceso a defaults compartidos del
+  // grupo; CA92.1 aplicaría solo a datos privados de una misma app).
+  final privacy = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>NSPrivacyTrackingDomains</key>
+\t<array/>
+\t<key>NSPrivacyAccessedAPITypes</key>
+\t<array>
+\t\t<dict>
+\t\t\t<key>NSPrivacyAccessedAPIType</key>
+\t\t\t<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+\t\t\t<key>NSPrivacyAccessedAPITypeReasons</key>
+\t\t\t<array>
+\t\t\t\t<string>1C8F.1</string>
+\t\t\t</array>
+\t\t</dict>
+\t</array>
+\t<key>NSPrivacyCollectedDataTypes</key>
+\t<array/>
+\t<key>NSPrivacyTracking</key>
+\t<false/>
+</dict>
+</plist>
 ''';
 
   return [
     NativeSourceFile('ios/$widget/$widget.swift', swift),
     NativeSourceFile('ios/$widget/Info.plist', infoPlist),
     NativeSourceFile('ios/$widget/$widget.entitlements', entitlements),
+    NativeSourceFile('ios/$widget/PrivacyInfo.xcprivacy', privacy),
     NativeSourceFile('ios/App.entitlements', entitlements),
     NativeSourceFile('ios/INTEGRATION.md', integration),
   ];

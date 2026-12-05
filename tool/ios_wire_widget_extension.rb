@@ -45,6 +45,20 @@ if extension.nil?
   extension.add_file_references([swift_ref])
 end
 
+# Manifiesto de privacidad de la extensión (UserDefaults del App Group, API
+# de motivo requerido): debe llegar como recurso al bundle .appex. Idempotente
+# y también cuando el target ya existía de una integración anterior.
+privacy_name = 'PrivacyInfo.xcprivacy'
+if File.exist?(File.join(ios_dir, extension_name, privacy_name))
+  group = project.main_group.find_subpath(extension_name, false) ||
+          project.main_group.find_subpath(extension_name, true)
+  privacy_ref = group.files.find { |f| f.display_name == privacy_name } ||
+                group.new_reference(privacy_name)
+  unless extension.resources_build_phase.files_references.include?(privacy_ref)
+    extension.resources_build_phase.add_file_reference(privacy_ref)
+  end
+end
+
 extension.build_configurations.each do |config|
   config.build_settings.merge!(
     'INFOPLIST_FILE' => "#{extension_name}/Info.plist",
