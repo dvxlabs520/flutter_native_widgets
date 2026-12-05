@@ -17,8 +17,28 @@ python3 example/order/server/order_server.py        # escucha en :8737
 ```
 
 La app contacta al servidor en `http://localhost:8737` (en emulador Android
-usa `10.0.2.2:8737` automáticamente). Sobrescribible con
+usa `10.0.2.2:8737` automáticamente). Sobrescribible en compilación con
 `--dart-define=ORDER_SERVER_URL=http://<host>:<puerto>`.
+
+### Teléfono físico Android (el usuario instala la APK)
+
+1. Arranca el servidor accesible en la LAN (solo desarrollo, sin auth):
+   `python3 example/order/server/order_server.py 8737 0.0.0.0`
+2. Compila la APK con la IP del Mac en la red local, p. ej.:
+   `ORDER_SERVER_URL=http://192.168.144.129:8737 bash tool/reproduce_host.sh --build --example=order`
+   El script pasa la URL por dart-define y añade esa IP al domain-config
+   cleartext (acotado: solo esa IP, 10.0.2.2 y localhost; el resto sigue
+   denegado). Teléfono y Mac deben estar en la misma red.
+3. La APK queda en `<host>/build/app/outputs/flutter-apk/app-debug.apk`.
+
+### Nota sobre persistencia local sin plugins
+
+La caché del pedido se implementa solo con dart:io (HOME/Documents en iOS,
+files dir vía /proc/self/cmdline en Android) a propósito: cualquier plugin con
+assets nativos (path_provider/shared_preferences → objective_c) exige xcrun en
+las fases de script de xcodebuild, que no heredan DEVELOPER_DIR; en un Mac con
+xcode-select apuntando a Command Line Tools eso rompe `flutter build ios`.
+Sin plugins no hay hooks y la compilación es autocontenida.
 
 ## Servidor local de ejemplo (control externo)
 

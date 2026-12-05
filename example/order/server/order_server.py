@@ -14,7 +14,14 @@ Endpoints:
 Estado persistente en el archivo `order_state.json` junto a este script:
 también puede editarse a mano con el servidor parado y reiniciar.
 
-Uso:  python3 example/order/server/order_server.py [puerto]   (por defecto 8737)
+Acceso desde un teléfono físico en la misma LAN (solo desarrollo): arranca
+con host 0.0.0.0 y usa la IP del Mac en el dispositivo:
+  python3 order_server.py 8737 0.0.0.0
+(0.0.0.0 expone el servidor a toda la red local; no usar fuera de una LAN de
+confianza, es un servidor de demostración sin autenticación.)
+
+Uso:  python3 example/order/server/order_server.py [puerto] [host]
+      por defecto puerto 8737 y host 127.0.0.1 (solo esta máquina)
 """
 import json
 import sys
@@ -89,7 +96,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8737
+    host = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
     if not STATE_FILE.exists():
         save(load())
-    print(f"servidor de pedido de ejemplo en http://localhost:{port} (state: {STATE_FILE})")
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    print(f"servidor de pedido de ejemplo en http://{host}:{port} (state: {STATE_FILE})")
+    HTTPServer((host, port), Handler).serve_forever()

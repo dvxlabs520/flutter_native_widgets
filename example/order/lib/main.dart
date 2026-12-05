@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter_native_widgets/flutter_native_widgets.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'generated/order_controller.dart';
 import 'order_preparation.dart';
@@ -35,11 +34,27 @@ final class BridgeIntStore implements IntStore {
   Future<int?> read(String key) => CounterWidgets.read(key);
 }
 
-/// Caché del último pedido conocido en el directorio de documentos de la app.
+/// Caché del último pedido conocido en un archivo privado de la app,
+/// resuelto solo con dart:io (sin plugins: en este Mac xcode-select apunta a
+/// las Command Line Tools y cualquier plugin con assets nativos rompe la
+/// fase de scripts de xcodebuild; ver example/order/README.md).
 final class FileOrderCache implements OrderCache {
-  Future<File> get _file async => File(
-    '${(await getApplicationDocumentsDirectory()).path}/order_cache.json',
-  );
+  static Future<String> _path() async {
+    if (Platform.isIOS) {
+      // En iOS HOME apunta al sandbox de la app; Documents existe siempre.
+      return '${Platform.environment['HOME']}/Documents/order_cache.json';
+    }
+    if (Platform.isAndroid) {
+      // En Android el nombre de proceso (/proc/self/cmdline) es el package
+      // name; el files dir privado cuelga de él.
+      final cmdline = await File('/proc/self/cmdline').readAsString();
+      final pkg = cmdline.split('\x00').first.trim();
+      return '/data/data/$pkg/files/order_cache.json';
+    }
+    return '${Directory.systemTemp.path}/order_cache.json';
+  }
+
+  Future<File> get _file async => File(await _path());
 
   @override
   Future<String?> read() async {

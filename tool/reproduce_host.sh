@@ -69,7 +69,6 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
-  path_provider: ^2.1.5
   cupertino_icons: ^1.0.8
   flutter_native_widgets:
     path: $REPO_ROOT
@@ -174,6 +173,22 @@ if [ "$EXAMPLE" = "order" ]; then
     </domain-config>
 </network-security-config>
 NSC
+  if [ -n "${ORDER_SERVER_URL:-}" ]; then
+    # Añade el host del servidor LAN (p. ej. la IP del Mac) al domain-config,
+    # manteniendo el cleartext acotado solo a desarrollo local.
+    SERVER_HOST=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
+    python3 - "$HOST_DIR" "$SERVER_HOST" <<'PYIP'
+import sys
+x = f"{sys.argv[1]}/android/app/src/main/res/xml/network_security_config.xml"
+t = open(x).read()
+host = sys.argv[2]
+if host not in t:
+    t = t.replace('<domain includeSubdomains="false">localhost</domain>',
+                  f'<domain includeSubdomains="false">localhost</domain>\n        <domain includeSubdomains="false">{host}</domain>')
+    open(x, "w").write(t)
+print(f"cleartext de desarrollo incluye {host}")
+PYIP
+  fi
   python3 - "$HOST_DIR" <<'PYNSC'
 import sys
 m = f"{sys.argv[1]}/android/app/src/main/AndroidManifest.xml"
@@ -207,7 +222,11 @@ if [ "$BUILD" = "1" ]; then
     echo "       sin él se omite la compilación del APK."
   elif ls "$HOME/Library/Android/sdk/platform-tools/adb" >/dev/null 2>&1; then
     echo "== flutter build apk --debug"
+    if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
+    (cd "$HOST_DIR" && flutter build apk --debug --dart-define=ORDER_SERVER_URL="$ORDER_SERVER_URL")
+  else
     (cd "$HOST_DIR" && flutter build apk --debug)
+  fi
   fi
   # Xcode completo se detecta por /Applications/Xcode.app y se usa con
   # DEVELOPER_DIR local al proceso: no hace falta xcode-select del sistema.
