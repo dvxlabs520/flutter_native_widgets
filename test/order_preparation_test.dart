@@ -404,5 +404,42 @@ void main() {
         expect(bridge.values['flutter_native_widgets.order'], 1);
       },
     );
+
+    test(
+      'regresión iOS: el agregado se persiste antes que las líneas',
+      () async {
+        // cada escritura al puente dispara una recarga del widget y el
+        // sistema coalesce la ráfaga: si una línea se escribiera antes que
+        // el agregado, un render a mitad de operación mostraría el total de
+        // la versión anterior (desfase de una versión observado por QA).
+        const advanced =
+            '{"version": 2, "lines": ['
+            '{"id": "l1", "title": "t", "quantity": 2, "prepared": 2},'
+            '{"id": "l2", "title": "u", "quantity": 1, "prepared": 0},'
+            '{"id": "l3", "title": "v", "quantity": 3, "prepared": 2}]}';
+        preparation = build(bridge, cache, fetcher: () async => advanced);
+        await preparation.restore();
+
+        void expectAggregateFirst(String aggEntry) {
+          final aggIndex = bridge.updates.indexOf(aggEntry);
+          final firstLine = bridge.updates.indexWhere(
+            (u) => u.contains('.line.'),
+          );
+          expect(aggIndex, isNonNegative, reason: 'falta el agregado');
+          expect(firstLine, isNonNegative, reason: 'faltan las líneas');
+          expect(aggIndex, lessThan(firstLine));
+        }
+
+        // refresco con progreso remoto: agregado 4 antes que las líneas
+        bridge.updates.clear();
+        await preparation.refresh();
+        expectAggregateFirst('flutter_native_widgets.order=4');
+
+        // prepare local: agregado 5 antes que la línea
+        bridge.updates.clear();
+        await preparation.prepare(1);
+        expectAggregateFirst('flutter_native_widgets.order=5');
+      },
+    );
   });
 }

@@ -210,22 +210,26 @@ final class OrderPreparation extends ChangeNotifier {
       }
       outcome = OrderSyncResult.applied;
       order = remote;
-      for (final line in remote.lines) {
-        await _store.write(_lineKey(line.id), next[line.id]!);
-      }
       prepared
         ..clear()
         ..addAll(next);
-      await _cache.write(body);
+      // El agregado se persiste antes que las líneas: cada escritura al
+      // puente dispara una recarga del widget y el sistema las coalesce;
+      // con las líneas primero, un render a mitad de ráfaga muestra el
+      // total de la versión anterior (desfase observado en iOS).
       await _widget.update(total);
+      for (final line in remote.lines) {
+        await _store.write(_lineKey(line.id), next[line.id]!);
+      }
+      await _cache.write(body);
       notifyListeners();
     });
     return outcome;
   }
 
   Future<void> _persistLine(String lineId) async {
-    await _store.write(_lineKey(lineId), prepared[lineId]!);
     await _widget.update(total);
+    await _store.write(_lineKey(lineId), prepared[lineId]!);
   }
 
   void _checkRestored() {
