@@ -41,7 +41,7 @@ class FlutterNativeWidgetsPlugin :
                 id,
             )
         }
-        reloadWidgets(ctx)
+        reloadWidgets(ctx, id, value)
     }
 
     override fun read(id: String): Long? {
@@ -50,7 +50,7 @@ class FlutterNativeWidgetsPlugin :
         return if (prefs.contains(id)) prefs.getLong(id, 0) else null
     }
 
-    private fun reloadWidgets(ctx: Context) {
+    private fun reloadWidgets(ctx: Context, key: String, value: Long) {
         val receiverName = glanceReceiverClassName(ctx) ?: return
         val receiverClass = try {
             Class.forName(receiverName)
@@ -60,6 +60,23 @@ class FlutterNativeWidgetsPlugin :
                 "El receiver declarado en dev.openbot.flutter_native_widgets.GLANCE_RECEIVER no existe: $receiverName",
                 receiverName,
             )
+        }
+        // Vía convergente: los receivers generados exponen applyUpdate estático,
+        // que escribe el estado Glance serializado por instancia. Sin ella,
+        // varias escrituras seguidas podían componer frames en desorden y el
+        // widget quedaba en un valor obsoleto. Si el receiver es antiguo y no
+        // la tiene, se recurre al broadcast de siempre.
+        try {
+            val apply = receiverClass.getMethod(
+                "applyUpdate",
+                Context::class.java,
+                String::class.java,
+                java.lang.Long.TYPE,
+            )
+            apply.invoke(null, ctx, key, value)
+            return
+        } catch (e: NoSuchMethodException) {
+            // Receiver generado antes de la actualización convergente.
         }
         val component = ComponentName(ctx, receiverClass)
         val ids = AppWidgetManager.getInstance(ctx).getAppWidgetIds(component)

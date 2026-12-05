@@ -8,9 +8,14 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.background
+import androidx.glance.currentState
+import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -26,6 +31,8 @@ import androidx.glance.text.TextStyle
 // Widget: flutter_native_widgets.order (kind: counter, irVersion 1).
 class OrderWidget : GlanceAppWidget() {
 
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             Content(context)
@@ -34,7 +41,9 @@ class OrderWidget : GlanceAppWidget() {
 
     @Composable
     private fun Content(context: Context) {
-        val value = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.order", INITIAL_VALUE)
+        val glanceState = currentState<Preferences>()
+        val value = glanceState[longPreferencesKey("flutter_native_widgets.order")]
+            ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.order", INITIAL_VALUE)
         val size = LocalSize.current
         val compact = size.height < 110.dp || size.width < 150.dp
         Column(
