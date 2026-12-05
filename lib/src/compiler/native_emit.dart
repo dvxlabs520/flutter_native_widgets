@@ -309,11 +309,17 @@ Generado por flutter_native_widgets fnw. Widget: `${ir.id}`.
 
 1. Copia la carpeta `$widget/` dentro de `ios/` de tu proyecto Flutter
    (junto a `Runner/`).
-2. Añade un target de extensión de widget al proyecto Xcode. El script
-   `tool/ios_add_counter_widget.rb` del repositorio automatiza este paso
-   con la gema `xcodeproj`; adáptalo al nombre `$widget` o crea el target
-   en Xcode (File > New > Target > Widget Extension, sin Live Activity ni
-   Configuration Intent) y sustituye sus fuentes por las generadas.
+2. En un proyecto con la configuración estándar de Flutter, ejecuta desde
+   la raíz de la app (ajusta la ruta al paquete):
+
+   ```bash
+   ruby /ruta/a/flutter_native_widgets/tool/ios_wire_widget_extension.rb ios $widget $appGroup
+   ```
+
+   El script requiere las gemas `xcodeproj` y `plist`. Si ya tienes una
+   extensión propia o ajustes de firma por configuración, integra los archivos
+   en Xcode conservando tus recursos, permisos y ajustes de firma. Para crear
+   un target, usa File > New > Target > Widget Extension.
 3. Activa la capability App Groups con el identificador `$appGroup` en el
    target de la app y en el de la extensión. Los entitlements generados
    (`$widget.entitlements` y `App.entitlements`) ya lo declaran.
