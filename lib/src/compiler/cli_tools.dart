@@ -1150,7 +1150,10 @@ bool volumeIgnoresCase(String dir) {
       File('${probeDir.path}/probe').writeAsStringSync('');
       return File('${probeDir.path}/PROBE').existsSync();
     } catch (_) {
-      return false;
+      // Probe impossible — the volume semantics are undetermined. Folding is
+      // the conservative choice: a false duplicate is recoverable, a false
+      // overwrite loses the consumer's data.
+      return true;
     } finally {
       try {
         probeDir?.deleteSync(recursive: true);
@@ -1191,11 +1194,17 @@ String canonicalDestination(String path, {bool foldCase = true}) {
     }
   }
   var normalized = '/${resolved.join('/')}';
-  final parent = normalized.substring(0, normalized.lastIndexOf('/'));
-  final probeDir =
-      FileSystemEntity.typeSync(parent) == FileSystemEntityType.directory
-          ? parent
-          : '/';
+  // Probe the volume where the destination will actually live: ascend from
+  // the immediate parent to the nearest ancestor that exists — a missing
+  // parent chain must never fall back to the root volume, whose semantics
+  // (and probe writability) can differ from the destination's.
+  var probeDir = normalized.substring(0, normalized.lastIndexOf('/'));
+  while (probeDir.isNotEmpty &&
+      probeDir != '/' &&
+      FileSystemEntity.typeSync(probeDir) != FileSystemEntityType.directory) {
+    final up = probeDir.substring(0, probeDir.lastIndexOf('/'));
+    probeDir = up.isEmpty ? '/' : up;
+  }
   if (foldCase &&
       FileSystemEntity.typeSync(probeDir) == FileSystemEntityType.directory &&
       volumeIgnoresCase(probeDir)) {

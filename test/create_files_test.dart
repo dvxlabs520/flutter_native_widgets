@@ -155,6 +155,38 @@ void main() {
         reason: 'rejection leaves tree and bytes identical',
       );
 
+      // Case-fold alias with the parent still absent (SOL regression): the
+      // volume probe must ascend to the nearest existing ancestor, never to
+      // the root volume.
+      Directory('${fixtures.path}2').createSync();
+      final treeBeforeCase = _treeSnapshot(Directory('${fixtures.path}2'));
+      final caseAlias = Process.runSync(
+        'dart',
+        [
+          '$repo/bin/fnw.dart',
+          'create',
+          'alias',
+          '--path',
+          'fixtures2/fresh/ALIAS.ir.json',
+          '--out',
+          'fixtures2/fresh',
+        ],
+        workingDirectory: tmp.path,
+      );
+      if (volumeIgnoresCase(tmp.path)) {
+        expect(caseAlias.exitCode, isNot(0));
+        expect(
+          '${caseAlias.stderr}',
+          contains('are the same file'),
+          reason: 'uppercase alias with absent parent must be detected',
+        );
+        expect(
+          _treeSnapshot(Directory('${fixtures.path}2')),
+          treeBeforeCase,
+          reason: 'rejection leaves tree and bytes identical',
+        );
+      }
+
       // Positive control: an honest create writes definition and artifacts.
       final ok = Process.runSync(
         'dart',
