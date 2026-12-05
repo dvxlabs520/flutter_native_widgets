@@ -243,6 +243,33 @@ void _extractCall(
     );
   }
 
+  // refs {campo} de la plantilla, validadas contra los campos del contador
+  // con posición exacta — el validador del IR es solo respaldo sin posición.
+  final templateExpr = params['displayTemplate'];
+  if (displayTemplate != null && templateExpr != null) {
+    final fields = spec.counterFields;
+    final literalSource = templateExpr.toSource();
+    for (final match in spec.templateRefPattern.allMatches(displayTemplate)) {
+      final ref = match.group(1)!;
+      if (fields.contains(ref)) continue;
+      // posición del {ref} dentro del literal: offset del nodo + índice en
+      // su fuente (aproximación exacta para literales sin escapes raros).
+      final idx = literalSource.indexOf('{$ref}');
+      final offset = templateExpr.offset + (idx < 0 ? 0 : idx);
+      final loc = lineInfo.getLocation(offset);
+      diagnostics.add(
+        Diagnostic(
+          'FNW001',
+          "template references unknown field '$ref'; declared fields: ${fields.join(', ')}",
+          offset: offset,
+          length: ref.length + 2,
+          line: loc.lineNumber,
+          column: loc.columnNumber,
+        ),
+      );
+    }
+  }
+
   if (id == null || initialValue == null || !typeOk || missingRequired) return;
 
   widgets.add(

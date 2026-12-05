@@ -69,9 +69,28 @@ void main(List<String> args) {
     stderr.writeln(d.format(path));
   }
 
+  // el extractor ya reporta las refs de plantilla con posición exacta; el
+  // validador del IR es respaldo — no duplicar el mismo campo desconocido.
+  final reportedRefs = {
+    for (final d in result.diagnostics)
+      if (d.code == 'FNW001')
+        RegExp(
+          r"unknown field '(\w+)'",
+        ).firstMatch(d.message)?.group(1),
+  };
   final semantic = [
     for (final w in result.widgets)
-      ...validateIr(w.ir).map((d) => '${w.variableName}: ${d.format(path)}'),
+      ...validateIr(w.ir)
+          .where(
+            (d) =>
+                d.code != 'FNW001' ||
+                !reportedRefs.contains(
+                  RegExp(r"unknown field '(\w+)'")
+                      .firstMatch(d.message)
+                      ?.group(1),
+                ),
+          )
+          .map((d) => '${w.variableName}: ${d.format(path)}'),
   ];
   for (final line in semantic) {
     stderr.writeln(line);
@@ -93,6 +112,13 @@ void main(List<String> args) {
   outDir.createSync(recursive: true);
   final appGroup = command['app-group'] as String;
   final androidPackage = command['android-package'] as String;
+  // la configuración efectiva queda visible: con los valores por defecto el
+  // wiring nativo no corresponde a la app del consumidor y el widget falla
+  // en runtime silenciosamente.
+  stdout.writeln(
+    'fnw: app-group=$appGroup android-package=$androidPackage'
+    '${command.wasParsed('app-group') && command.wasParsed('android-package') ? '' : '  (valores por defecto: ajusta --app-group y --android-package a tu app)'}',
+  );
   for (final w in result.widgets) {
     final base = irBaseName(w.ir.id);
     File('${outDir.path}/$base.ir.json').writeAsStringSync(emitIrJson(w.ir));

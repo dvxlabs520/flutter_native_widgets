@@ -183,4 +183,23 @@ const orderWidget = CounterWidgetDefinition(
     expect(textNode.props['bind'], 'value');
     expect(textNode.props, isNot(contains('template')));
   });
+
+  test('refs de plantilla desconocidas reportan posición exacta y una sola vez', () {
+    const source = """
+import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+
+const w = CounterWidgetDefinition(
+  id: 'app.counter',
+  initialValue: 0,
+  type: CounterValueType.integer,
+  displayTemplate: '{unknown} pasos',
+);
+""";
+    final result = extractWidgets(source, path: 'w.dart');
+    final fnw001 = result.diagnostics.where((d) => d.code == 'FNW001').toList();
+    expect(fnw001, hasLength(1));
+    expect(fnw001.single.line, isNotNull);
+    expect(fnw001.single.column, isNotNull);
+    expect(fnw001.single.message, contains('unknown'));
+  });
 }

@@ -49,13 +49,20 @@ await const OrderWidgetController().update(4);
 
 ## Declarar y generar un widget
 
-```bash
-# Validar la declaración canónica del contador
-dart run bin/fnw.dart analyze example/lib/counter_widget_definition.dart
+En tu propia app, la CLI se usa como ejecutable del paquete — recorrido
+completo verificado paso a paso en [INTEGRATING.md](INTEGRATING.md):
 
-# Generar IR + controlador tipado (+ fuentes nativas) en lib/generated/
-dart run bin/fnw.dart generate example/lib/counter_widget_definition.dart
+```bash
+# Validar una declaración (diagnósticos FNW000–FNW008 con línea y columna)
+dart run flutter_native_widgets:fnw analyze lib/counter_widget_definition.dart
+
+# Generar IR + controlador tipado + fuentes nativas en lib/generated/
+dart run flutter_native_widgets:fnw generate lib/counter_widget_definition.dart \
+  --app-group group.com.example.miapp --android-package com.example.miapp
 ```
+
+En este repositorio, los comandos equivalentes de desarrollo usan
+`dart run bin/fnw.dart` sobre `example/lib/counter_widget_definition.dart`.
 
 Declaración mínima (ver `example/lib/counter_widget_definition.dart`):
 

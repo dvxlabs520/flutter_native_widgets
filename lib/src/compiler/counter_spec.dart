@@ -47,3 +47,9 @@ const paramKinds = {
 /// Pattern for a widget id: dotted identifier segments, e.g.
 /// `flutter_native_widgets.counter`.
 final widgetIdPattern = RegExp(r'^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$');
+
+/// Fields a counter widget exposes to template interpolation in 0.1.0.
+const counterFields = {'value'};
+
+/// `{field}` references inside a display template.
+final templateRefPattern = RegExp(r'\{([A-Za-z_]\w*)\}');
