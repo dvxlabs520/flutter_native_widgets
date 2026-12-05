@@ -103,9 +103,13 @@ flutter build apk --debug   # ✓ Built build/app/outputs/flutter-apk/app-debug.
 
 ## 6. Conexión nativa iOS
 
+Estos comandos parten de una app creada con la plantilla estándar de Flutter
+y una extensión nueva. Si tu app ya usa una extensión del mismo nombre o
+archivos de permisos distintos por configuración de firma, sigue la guía
+manual generada y fusiona los recursos para conservar tus ajustes.
+
 ```bash
 cp -r lib/generated/native/ios/StepsWidget ios/     # tu extensión, nombre según widget
-cp lib/generated/native/ios/App.entitlements ios/ 2>/dev/null || true
 ruby /ruta/a/flutter_native_widgets/tool/ios_wire_widget_extension.rb \
   ios StepsWidget group.com.example.miapp
 ```
@@ -135,8 +139,8 @@ ls build/ios/Debug-iphonesimulator/Runner.app/PlugIns/StepsWidget.appex
 - Los diagnósticos de `analyze` bloquean la generación cuando hay errores;
   referencias `{campo}` desconocidas en la plantilla se reportan con
   posición exacta (FNW001).
-- La CLI no modifica archivos de tu proyecto: todo el wiring nativo son
-  copias y fusiones documentadas, reversibles con git.
+- La CLI escribe los archivos generados en `lib/generated/`. La integración
+  nativa modifica los proyectos de Android y de Xcode.
 - En iOS el App Group debe existir con el mismo identificador en ambos
   targets; en desarrollo sin codesign basta el montaje anterior — para
   distribución, registra el grupo en el portal de desarrollador de Apple.
