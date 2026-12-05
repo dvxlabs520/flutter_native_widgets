@@ -1,0 +1,158 @@
+import 'package:flutter_native_widgets/src/compiler/emit.dart';
+import 'package:flutter_native_widgets/src/compiler/extract.dart';
+import 'package:flutter_native_widgets/src/compiler/validate.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const validDeclaration = '''
+const counterWidget = CounterWidgetDefinition(
+  id: 'flutter_native_widgets.counter',
+  initialValue: 0,
+  type: CounterValueType.integer,
+  min: 0,
+  max: 99,
+  title: 'Contador',
+);
+''';
+
+void main() {
+  group('extractWidgets', () {
+    test('extracts a valid counter declaration into IR', () {
+      final result = extractWidgets(validDeclaration);
+      expect(result.diagnostics, isEmpty);
+      expect(result.widgets, hasLength(1));
+      final ir = result.widgets.single.ir;
+      expect(ir.id, 'flutter_native_widgets.counter');
+      expect(ir.kind, 'counter');
+      expect(ir.displayName, 'Contador');
+      final value = ir.fields.single;
+      expect(value.name, 'value');
+      expect(value.type, 'int');
+      expect(value.initial, 0);
+      expect(value.min, 0);
+      expect(value.max, 99);
+    });
+
+    test('reports an unknown field reference (getter) with name and cause', () {
+      final result = extractWidgets('''
+const base = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.integer);
+final bad = base.valorActual;
+''');
+      expect(result.widgets, hasLength(1));
+      final fnw001 = result.diagnostics.where((d) => d.code == 'FNW001');
+      expect(fnw001, hasLength(1));
+      expect(fnw001.single.message, contains('valorActual'));
+      expect(fnw001.single.message, contains('no such getter'));
+      expect(fnw001.single.line, 3);
+    });
+
+    test('accepts reads of declared fields', () {
+      final result = extractWidgets('''
+const base = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.integer);
+final good = base.initialValue + 1;
+''');
+      expect(result.diagnostics, isEmpty);
+    });
+
+    test('reports an unknown constructor parameter', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.integer, valor: 1);
+''');
+      expect(
+        result.diagnostics.any(
+          (d) => d.code == 'FNW002' && d.message.contains("'valor'"),
+        ),
+        isTrue,
+      );
+    });
+
+    test('reports a literal of the wrong type', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: '0', type: CounterValueType.integer);
+''');
+      expect(result.diagnostics.any((d) => d.code == 'FNW003'), isTrue);
+    });
+
+    test('reports an unknown enum member', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.decimal);
+''');
+      expect(
+        result.diagnostics.any(
+          (d) => d.code == 'FNW004' && d.message.contains('decimal'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('reports a missing required parameter', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(id: 'app.counter', type: CounterValueType.integer);
+''');
+      expect(
+        result.diagnostics.any(
+          (d) => d.code == 'FNW007' && d.message.contains('initialValue'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('reports an out-of-range initial value', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 200, type: CounterValueType.integer, max: 99);
+''');
+      expect(result.diagnostics.any((d) => d.code == 'FNW005'), isTrue);
+    });
+
+    test('reports a malformed id', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(id: 'counter', initialValue: 0, type: CounterValueType.integer);
+''');
+      expect(result.diagnostics.any((d) => d.code == 'FNW006'), isTrue);
+    });
+  });
+
+  group('validateIr', () {
+    test('passes the extracted counter', () {
+      final ir = extractWidgets(validDeclaration).widgets.single.ir;
+      expect(validateIr(ir), isEmpty);
+    });
+  });
+
+  group('emit', () {
+    test('emits deterministic IR json and a typed controller', () {
+      final ir = extractWidgets(validDeclaration).widgets.single.ir;
+      final json1 = emitIrJson(ir);
+      final json2 = emitIrJson(ir);
+      expect(json1, json2);
+      expect(json1, contains('"irVersion": 1'));
+      expect(json1, contains('"kind": "counter"'));
+      expect(json1, contains('"key": "flutter_native_widgets.counter"'));
+
+      final controller = emitCounterController(ir);
+      expect(controller, contains('final class CounterWidgetController'));
+      expect(
+        controller,
+        contains(
+          "static const String widgetId = 'flutter_native_widgets.counter';",
+        ),
+      );
+      expect(
+        controller,
+        contains(
+          'CounterWidgets.update(widgetId, value, min: minValue, max: maxValue)',
+        ),
+      );
+      expect(controller, contains('Future<int> increment('));
+    });
+
+    test('base name comes from the last id segment', () {
+      expect(irBaseName('flutter_native_widgets.counter'), 'counter');
+    });
+  });
+}

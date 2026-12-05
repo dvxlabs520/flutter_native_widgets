@@ -1,0 +1,54 @@
+{
+  "irVersion": 1,
+  "kind": "counter",
+  "id": "flutter_native_widgets.counter",
+  "displayName": "Contador",
+  "fields": [
+    {
+      "name": "value",
+      "type": "int",
+      "initial": 0,
+      "min": 0,
+      "max": 99
+    }
+  ],
+  "layout": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "props": {
+          "bind": "value",
+          "style": "display"
+        },
+        "refs": [
+          "value"
+        ]
+      },
+      {
+        "type": "text",
+        "props": {
+          "text": "Contador",
+          "style": "caption"
+        }
+      }
+    ]
+  },
+  "update": {
+    "channel": "CounterHostApi.update",
+    "codec": "pigeon",
+    "arguments": [
+      "id",
+      "value"
+    ]
+  },
+  "storage": {
+    "key": "flutter_native_widgets.counter",
+    "ios": {
+      "container": "appGroupUserDefaults"
+    },
+    "android": {
+      "container": "sharedPreferences"
+    }
+  }
+}
