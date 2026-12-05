@@ -101,7 +101,14 @@ final class WidgetIr {
     required int initialValue,
     required int min,
     required int max,
+    String? displayTemplate,
   }) {
+    final templateRefs = displayTemplate == null
+        ? const <String>[]
+        : RegExp(r'\{([A-Za-z_]\w*)\}')
+              .allMatches(displayTemplate)
+              .map((m) => m.group(1)!)
+              .toList();
     return WidgetIr(
       kind: 'counter',
       id: id,
@@ -118,11 +125,18 @@ final class WidgetIr {
       layout: IrNode(
         type: 'column',
         children: [
-          const IrNode(
-            type: 'text',
-            props: {'bind': 'value', 'style': 'display'},
-            refs: ['value'],
-          ),
+          if (displayTemplate == null)
+            const IrNode(
+              type: 'text',
+              props: {'bind': 'value', 'style': 'display'},
+              refs: ['value'],
+            )
+          else
+            IrNode(
+              type: 'text',
+              props: {'template': displayTemplate, 'style': 'display'},
+              refs: templateRefs,
+            ),
           IrNode(
             type: 'text',
             props: {'text': displayName, 'style': 'caption'},

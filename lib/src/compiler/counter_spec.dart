@@ -13,13 +13,21 @@ const valueTypeName = 'CounterValueType';
 const valueTypeMembers = {'integer'};
 
 /// Getters a definition object exposes. A read of any other name is FNW001.
-const definitionFields = {'id', 'initialValue', 'type', 'min', 'max', 'title'};
+const definitionFields = {
+  'id',
+  'initialValue',
+  'type',
+  'min',
+  'max',
+  'title',
+  'displayTemplate',
+};
 
 /// Constructor parameters that have no default and must be present.
 const requiredParams = {'id', 'initialValue', 'type'};
 
 /// Constructor parameters that may be omitted.
-const optionalParams = {'min', 'max', 'title'};
+const optionalParams = {'min', 'max', 'title', 'displayTemplate'};
 
 const allParams = {...requiredParams, ...optionalParams};
 
@@ -33,6 +41,7 @@ const paramKinds = {
   'min': LiteralKind.intLiteral,
   'max': LiteralKind.intLiteral,
   'title': LiteralKind.stringLiteral,
+  'displayTemplate': LiteralKind.stringLiteral,
 };
 
 /// Pattern for a widget id: dotted identifier segments, e.g.

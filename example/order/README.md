@@ -1,0 +1,101 @@
+# Ejemplo `order` — preparación offline de un pedido de librería (datos de ejemplo)
+
+Segundo ejemplo de flutter_native_widgets. Todos los datos son **ficticios y de
+demostración**. Un pedido de librería de 3 líneas (cantidades 2 + 1 + 3 = 6
+unidades) se prepara sin conexión, por línea, y un widget nativo **generado
+desde Dart** muestra el progreso `X/6` con contexto de pedido. No hay código
+nativo manual: todo el widget sale de `fnw generate`.
+
+## Reproducir
+
+```sh
+# host temporal fuera del repo, APK Android + app iOS de simulador con el widget
+JAVA_HOME=<jdk-21> bash tool/reproduce_host.sh --build --example=order [dir]
+
+# servidor local de ejemplo (control externo del pedido)
+python3 example/order/server/order_server.py        # escucha en :8737
+```
+
+La app contacta al servidor en `http://localhost:8737` (en emulador Android
+usa `10.0.2.2:8737` automáticamente). Sobrescribible con
+`--dart-define=ORDER_SERVER_URL=http://<host>:<puerto>`.
+
+## Servidor local de ejemplo (control externo)
+
+`example/order/server/order_server.py` — solo stdlib de python3. Estado
+persistente versionado en `example/order/server/order_state.json` (editable a
+mano con el servidor parado).
+
+| Endpoint | Método | Payload | Respuesta |
+|---|---|---|---|
+| `/order` | GET | — | `200 {"version": N, "lines": [{"id","title","quantity"}…]}` |
+| `/order` | POST | `{"lines": [{"id"?,"title","quantity": 1..99}…]}` | `200` nuevo estado, `version+1`; `400` si inválido |
+| `/version` | GET | — | `200 {"version": N}` sondeo ligero |
+
+Ejemplo de control externo (QA):
+
+```sh
+curl -s http://localhost:8737/order
+curl -s -X POST http://localhost:8737/order -d '{"lines":[
+  {"id":"l1","title":"El nombre de la rosa (ejemplo)","quantity":4},
+  {"id":"l9","title":"Título nuevo (ejemplo)","quantity":2}]}'
+```
+
+Cada POST incrementa `version`: la respuesta es evidencia completa y
+versionada del cambio.
+
+## Semántica de sincronización (reanudar/refrescar)
+
+- La app refresca el pedido del servidor al **arrancar**, al **reanudarse**
+  (`AppLifecycleState.resumed`) y con el **botón de refresco** — nunca toca lo
+  preparado ni el widget directamente.
+- Al aplicar un pedido nuevo: lo preparado se conserva **por `id` de línea**
+  recortado a la nueva cantidad; líneas eliminadas se descartan; líneas nuevas
+  arrancan a 0. El agregado del widget se recalcula y persiste en el mismo
+  paso, por lo que el widget corresponde exactamente al detalle.
+- **Fallo de red o respuesta inválida**: nada cambia — se conserva íntegro el
+  último estado válido (detalle, progreso y widget) y la app muestra aviso.
+- El último pedido conocido se cachea en `order_cache.json` (documents de la
+  app): la restauración tras cerrar usa ese detalle, no el demo incorporado.
+
+## Semántica del controlador y de la preparación
+
+`OrderWidgetController` (generado por `fnw`, ver `lib/generated/` en el host):
+
+- `update(int value)` — persiste el progreso agregado y refresca el widget;
+  `RangeError` si fuera de `0..6` **antes** de tocar plataforma.
+- `read()` — lee el agregado persistido; `increment()` suma 1 dentro del rango.
+
+`OrderPreparation` (lógica del ejemplo, `lib/order_preparation.dart`):
+
+- `prepare(i)` — suma 1 a la línea `i`; `StateError` si la línea está completa
+  (el exceso es imposible y no persiste nada).
+- `correct(i)` — resta 1; `StateError` si la línea está a 0.
+- `restore()` — debe completarse antes de operar; recupera detalle y progreso
+  tras cerrar la app y recalcula el agregado desde las líneas (fuente de
+  verdad) si divergiera.
+- `refresh()` — sincronización descrita arriba; devuelve `false` si no aplicó.
+- Toda operación se serializa en cola: pulsaciones rápidas ni pierden ni
+  duplican unidades (cubierto por tests).
+
+## Qué admitía 0.1.0 y qué cambió para este ejemplo
+
+**Ya admitido por 0.1.0 (sin cambios de contrato):**
+- IR con nodos `text` de plantilla `"{campo"}` + `refs` validados — el esquema
+  `contract/widget-ir.schema.json` y los emisores nativos ya lo contemplaban.
+- Persistencia entera clave-valor compartida con el widget (una clave por
+  línea, `<id>.line.<lineId>`) a través del puente tipado.
+- Generación nativa completa sin código manual.
+
+**Cambio mínimo introducido (compatible hacia atrás):**
+- Parámetro opcional `displayTemplate` en `CounterWidgetDefinition`
+  (p. ej. `'{value}/6'`). Sin él, el contador de 0.1.0 genera exactamente el
+  mismo IR que antes (nodo `bind`); con él, el nodo principal pasa a
+  `template` con `refs` extraídos y validados por `fnw analyze`. No cambia el
+  esquema del IR, ni el runtime, ni el contador original.
+
+## Datos de ejemplo
+
+Los títulos, cantidades y el propio pedido son ficticios, solo de demostración,
+y así se marcan en la app («Preparar pedido — datos de ejemplo») y en los
+nombres de línea (`(ejemplo)`).

@@ -19,6 +19,8 @@ analyzer:
     # ser agnósticas del nombre del paquete host; se analizan en el host.
     - example/test/**
     - example/integration_test/**
+    - example/order/test/**
+    - example/order/integration_test/**
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

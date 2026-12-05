@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -34,21 +35,23 @@ class CounterWidget : GlanceAppWidget() {
     @Composable
     private fun Content(context: Context) {
         val value = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.counter", INITIAL_VALUE)
+        val size = LocalSize.current
+        val compact = size.height < 110.dp || size.width < 150.dp
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(Color(0xFFF5F5F5))
-                .padding(16.dp),
+                .padding(if (compact) 6.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "$value",
-                style = TextStyle(fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(fontSize = if (compact) 24.sp else 48.sp, fontWeight = FontWeight.Bold),
             )
             Text(
                 text = "Contador",
-                style = TextStyle(fontSize = 14.sp),
+                style = TextStyle(fontSize = if (compact) 11.sp else 14.sp),
             )
         }
     }

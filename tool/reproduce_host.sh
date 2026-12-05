@@ -19,20 +19,45 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD=0
 if [ "${1:-}" = "--build" ]; then BUILD=1; shift; fi
-HOST_DIR="${1:-$(mktemp -d)/fnw_counter_host}"
-APP_GROUP="group.dev.openbot.fnwCounterHost"
-ANDROID_PKG="dev.openbot.fnwexample.fnw_counter_host"
+EXAMPLE="counter"
+for arg in "$@"; do
+  case "$arg" in --example=*) EXAMPLE="${arg#--example=}" ;; esac
+done
+ARGS=(); for a in "$@"; do case "$a" in --*) ;; *) ARGS+=("$a");; esac; done
+
+if [ "$EXAMPLE" = "order" ]; then
+  PROJECT="fnw_order_host"
+  APP_GROUP="group.dev.openbot.fnwOrderHost"
+  ANDROID_PKG="dev.openbot.fnwexample.fnw_order_host"
+  DEF_SRC="example/order/lib/order_widget_definition.dart"
+  DEF_NAME="order_widget_definition.dart"
+  SRC_DIR="example/order/lib"
+  TEST_SRC="example/order/test/order_app_test.dart"
+  TEST_NAME="order_app_test.dart"
+  IT_SRC="example/order/integration_test/order_integration_test.dart"
+else
+  PROJECT="fnw_counter_host"
+  APP_GROUP="group.dev.openbot.fnwCounterHost"
+  ANDROID_PKG="dev.openbot.fnwexample.fnw_counter_host"
+  DEF_SRC="example/lib/counter_widget_definition.dart"
+  DEF_NAME="counter_widget_definition.dart"
+  SRC_DIR="example/lib"
+  TEST_SRC="example/test/widget_test.dart"
+  TEST_NAME="widget_test.dart"
+  IT_SRC="example/integration_test/plugin_integration_test.dart"
+fi
+HOST_DIR="${ARGS[0]:-$(mktemp -d)/$PROJECT}"
 
 echo "== Host temporal: $HOST_DIR"
 if [ -e "$HOST_DIR" ]; then echo "error: $HOST_DIR ya existe" >&2; exit 2; fi
 
 echo "== flutter create"
-flutter create --org dev.openbot.fnwexample --project-name fnw_counter_host \
+flutter create --org dev.openbot.fnwexample --project-name "$PROJECT" \
   --platforms android,ios "$HOST_DIR" >/dev/null
 
 echo "== pubspec del host (dependencia path al plugin + material_ui)"
 cat > "$HOST_DIR/pubspec.yaml" <<PUBSPEC
-name: fnw_counter_host
+name: $PROJECT
 description: Host temporal reproducible del contador flutter_native_widgets 0.1.0.
 publish_to: none
 version: 0.1.0
@@ -44,6 +69,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  path_provider: ^2.1.5
   cupertino_icons: ^1.0.8
   flutter_native_widgets:
     path: $REPO_ROOT
@@ -60,18 +86,26 @@ flutter:
 PUBSPEC
 
 echo "== fuentes Dart del ejemplo"
-cp "$REPO_ROOT/example/lib/main.dart" "$HOST_DIR/lib/main.dart"
-cp "$REPO_ROOT/example/lib/counter_widget_definition.dart" "$HOST_DIR/lib/counter_widget_definition.dart"
+cp "$REPO_ROOT/$SRC_DIR/main.dart" "$HOST_DIR/lib/main.dart"
+cp "$REPO_ROOT/$DEF_SRC" "$HOST_DIR/lib/$DEF_NAME"
+if [ "$EXAMPLE" = "order" ]; then
+  cp "$REPO_ROOT/example/order/lib/order_preparation.dart" "$HOST_DIR/lib/order_preparation.dart"
+  cp "$REPO_ROOT/example/order/lib/order_model.dart" "$HOST_DIR/lib/order_model.dart"
+fi
 mkdir -p "$HOST_DIR/test" "$HOST_DIR/integration_test"
-cp "$REPO_ROOT/example/test/widget_test.dart" "$HOST_DIR/test/widget_test.dart"
-cp "$REPO_ROOT/example/integration_test/plugin_integration_test.dart" "$HOST_DIR/integration_test/plugin_integration_test.dart"
+# Elimina la plantilla de test que crea flutter create (referencia MyApp);
+# en el contador el cp la sobrescribe, en otros ejemplos debe quitarse.
+rm -f "$HOST_DIR/test/widget_test.dart"
+cp "$REPO_ROOT/$TEST_SRC" "$HOST_DIR/test/$TEST_NAME"
+cp "$REPO_ROOT/$IT_SRC" "$HOST_DIR/integration_test/"
 # En el repo son plantillas con imports relativos (agnósticas del host); en el
 # host se reescriben a package-imports para un análisis sin infos.
-sed -i '' "s|import '../lib/main.dart';|import 'package:fnw_counter_host/main.dart';|" "$HOST_DIR/test/widget_test.dart"
-sed -i '' "s|import '../lib/generated/counter_controller.dart';|import 'package:fnw_counter_host/generated/counter_controller.dart';|" "$HOST_DIR/integration_test/plugin_integration_test.dart"
+for f in "$HOST_DIR/test/"*.dart "$HOST_DIR/integration_test/"*.dart; do
+  sed -i '' "s|import '../lib/|import 'package:$PROJECT/|g" "$f"
+done
 
 echo "== fnw generate (IR + controlador tipado + fuentes nativas)"
-(cd "$REPO_ROOT" && dart run bin/fnw.dart generate "$HOST_DIR/lib/counter_widget_definition.dart" \
+(cd "$REPO_ROOT" && dart run bin/fnw.dart generate "$HOST_DIR/lib/$DEF_NAME" \
   --app-group "$APP_GROUP" --android-package "$ANDROID_PKG")
 
 NATIVE_DIR="$HOST_DIR/lib/generated/native"

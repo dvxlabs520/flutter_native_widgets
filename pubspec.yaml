@@ -19,6 +19,7 @@ executables:
   fnw: fnw
 
 dev_dependencies:
+  path_provider: ^2.1.5
   flutter_test:
     sdk: flutter
   integration_test:

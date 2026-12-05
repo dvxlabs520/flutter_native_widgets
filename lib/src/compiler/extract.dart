@@ -1,7 +1,9 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/diagnostic/diagnostic.dart' as analyzer show Diagnostic;
+import 'package:analyzer/diagnostic/diagnostic.dart'
+    as analyzer
+    show Diagnostic;
 import 'package:analyzer/source/line_info.dart';
 
 import '../ir/widget_ir.dart';
@@ -185,6 +187,7 @@ void _extractCall(
   final min = intParam('min') ?? 0;
   final max = intParam('max') ?? 99;
   final title = stringParam('title') ?? 'Counter';
+  final displayTemplate = stringParam('displayTemplate');
   var typeOk = params['type'] != null;
 
   final typeExpr = params['type'];
@@ -251,6 +254,7 @@ void _extractCall(
         initialValue: initialValue,
         min: min,
         max: max,
+        displayTemplate: displayTemplate,
       ),
     ),
   );

@@ -22,6 +22,7 @@ final class CounterWidgetDefinition {
     this.min = 0,
     this.max = 99,
     this.title = 'Counter',
+    this.displayTemplate,
   });
 
   /// Unique widget identifier. On iOS it is the storage key inside the App
@@ -44,6 +45,12 @@ final class CounterWidgetDefinition {
   /// Human-readable name rendered under the value and used natively as the
   /// widget display name.
   final String title;
+
+  /// Optional template for the main display text, with `{value}` as the
+  /// counter placeholder — e.g. `'Order (demo): {value}/6'`. When null the
+  /// widget renders the bare value. References in the template are validated
+  /// against the declared fields by `fnw analyze`.
+  final String? displayTemplate;
 
   /// IR handed to the native (Swift/Kotlin) generators.
   WidgetIr toIr() => WidgetIr.counter(

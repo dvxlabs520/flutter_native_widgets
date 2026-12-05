@@ -1,0 +1,193 @@
+/// Lógica de preparación offline del pedido de librería de demostración
+/// (DATOS DE EJEMPLO: contenido ficticio).
+///
+/// - Detalle y progreso persisten en el almacén nativo del plugin y en una
+///   caché local del último pedido conocido: la app reabre con el detalle.
+/// - [refresh] consulta el servidor local de ejemplo; un fallo de red
+///   conserva íntegro el último estado válido.
+/// - Toda operación se serializa en cola: ni pulsaciones rápidas ni
+///   restauración pierden ni duplican unidades.
+library;
+
+// ignore_for_file: prefer_initializing_formals
+// Los campos privados no pueden ser initializing formals con nombre público.
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'generated/order_controller.dart';
+import 'order_model.dart';
+
+export 'order_model.dart';
+
+/// Almacén entero clave-valor (en la app: el puente del plugin).
+abstract interface class IntStore {
+  Future<void> write(String key, int value);
+  Future<int?> read(String key);
+}
+
+/// Caché local del último pedido conocido (en la app: archivo en documents).
+abstract interface class OrderCache {
+  Future<String?> read();
+  Future<void> write(String json);
+}
+
+/// Fuente del pedido remoto (en la app: GET /order del servidor de ejemplo).
+typedef OrderFetcher = Future<String> Function();
+
+/// Preparación offline del pedido por línea.
+///
+/// Semántica exacta:
+/// - [prepare] suma 1 a la línea; [StateError] si ya está completa.
+/// - [correct] resta 1; [StateError] si la línea está a 0.
+/// - [restore] recupera detalle y progreso tras cerrar la app; el agregado
+///   del widget se recalcula desde las líneas (fuente de verdad).
+/// - [refresh] aplica el pedido del servidor: conserva lo preparado por id
+///   de línea recortando a la nueva cantidad, descarta líneas eliminadas y
+///   estrena las nuevas a 0. Devuelve `true` si aplicó; ante fallo de red o
+///   respuesta inválida devuelve `false` y no toca nada.
+final class OrderPreparation extends ChangeNotifier {
+  OrderPreparation({
+    required OrderWidgetController widgetController,
+    required IntStore store,
+    required OrderCache cache,
+    OrderFetcher? fetcher,
+  }) : _widget = widgetController,
+       _store = store,
+       _cache = cache,
+       _fetcher = fetcher;
+
+  final OrderWidgetController _widget;
+  final IntStore _store;
+  final OrderCache _cache;
+  final OrderFetcher? _fetcher;
+
+  Order order = demoOrder;
+  final Map<String, int> prepared = {};
+
+  bool _restored = false;
+  Future<void> _tail = Future.value();
+
+  int get total => prepared.values.fold(0, (a, b) => a + b);
+  int get totalUnits => order.lines.fold(0, (a, l) => a + l.quantity);
+  bool get complete => totalUnits > 0 && total == totalUnits;
+
+  int preparedAt(int index) => prepared[order.lines[index].id] ?? 0;
+
+  String _lineKey(String lineId) =>
+      '${OrderWidgetController.widgetId}.line.$lineId';
+
+  Future<void> _enqueue(Future<void> Function() op) {
+    final run = _tail.then((_) => op());
+    _tail = run.catchError((_) {});
+    return run;
+  }
+
+  /// Restaura detalle (caché del último pedido) y progreso por línea.
+  Future<void> restore() => _enqueue(() async {
+    final cached = await _cache.read();
+    if (cached != null) {
+      try {
+        order = Order.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      } catch (_) {
+        order = demoOrder; // caché corrupta: vuelta al juego de ejemplo
+      }
+    }
+    await _readProgress();
+    _restored = true;
+    notifyListeners();
+  });
+
+  Future<void> _readProgress() async {
+    prepared.clear();
+    for (final line in order.lines) {
+      final stored = await _store.read(_lineKey(line.id));
+      prepared[line.id] = (stored ?? 0).clamp(0, line.quantity);
+    }
+    final storedTotal = await _widget.read();
+    if (storedTotal != total) {
+      await _widget.update(total);
+    }
+  }
+
+  /// Suma una unidad a la línea [index]. [StateError] si está completa.
+  Future<void> prepare(int index) => _enqueue(() async {
+    _checkRestored();
+    final line = order.lines[index];
+    final current = prepared[line.id] ?? 0;
+    if (current >= line.quantity) {
+      throw StateError(
+        "la línea '${line.title}' ya está completa (${line.quantity})",
+      );
+    }
+    prepared[line.id] = current + 1;
+    notifyListeners();
+    await _persistLine(line.id);
+  });
+
+  /// Resta una unidad a la línea [index]. [StateError] si está a 0.
+  Future<void> correct(int index) => _enqueue(() async {
+    _checkRestored();
+    final line = order.lines[index];
+    final current = prepared[line.id] ?? 0;
+    if (current <= 0) {
+      throw StateError(
+        "la línea '${line.title}' no tiene unidades que corregir",
+      );
+    }
+    prepared[line.id] = current - 1;
+    notifyListeners();
+    await _persistLine(line.id);
+  });
+
+  /// Recarga el pedido desde el servidor de ejemplo. Sin red o respuesta
+  /// inválida: devuelve `false` conservando íntegro el último estado válido.
+  Future<bool> refresh() async {
+    final fetcher = _fetcher;
+    if (fetcher == null) {
+      return false;
+    }
+    String body;
+    try {
+      body = await fetcher();
+    } catch (_) {
+      return false; // fallo de red: último estado válido intacto
+    }
+    Order remote;
+    try {
+      remote = Order.fromJson(jsonDecode(body) as Map<String, dynamic>);
+    } catch (_) {
+      return false; // respuesta inválida: idem
+    }
+    await _enqueue(() async {
+      _checkRestored();
+      order = remote;
+      // conserva lo preparado por id, recortado a la nueva cantidad
+      final next = <String, int>{};
+      for (final line in remote.lines) {
+        final kept = (prepared[line.id] ?? 0).clamp(0, line.quantity);
+        next[line.id] = kept;
+        await _store.write(_lineKey(line.id), kept);
+      }
+      prepared
+        ..clear()
+        ..addAll(next);
+      await _cache.write(body);
+      await _widget.update(total);
+      notifyListeners();
+    });
+    return true;
+  }
+
+  Future<void> _persistLine(String lineId) async {
+    await _store.write(_lineKey(lineId), prepared[lineId]!);
+    await _widget.update(total);
+  }
+
+  void _checkRestored() {
+    if (!_restored) {
+      throw StateError('restore() debe completarse antes de operar');
+    }
+  }
+}

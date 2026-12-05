@@ -1,0 +1,54 @@
+{
+  "irVersion": 1,
+  "kind": "counter",
+  "id": "flutter_native_widgets.order",
+  "displayName": "Pedido librería (ejemplo)",
+  "fields": [
+    {
+      "name": "value",
+      "type": "int",
+      "initial": 0,
+      "min": 0,
+      "max": 6
+    }
+  ],
+  "layout": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "props": {
+          "template": "{value}/6",
+          "style": "display"
+        },
+        "refs": [
+          "value"
+        ]
+      },
+      {
+        "type": "text",
+        "props": {
+          "text": "Pedido librería (ejemplo)",
+          "style": "caption"
+        }
+      }
+    ]
+  },
+  "update": {
+    "channel": "CounterHostApi.update",
+    "codec": "pigeon",
+    "arguments": [
+      "id",
+      "value"
+    ]
+  },
+  "storage": {
+    "key": "flutter_native_widgets.order",
+    "ios": {
+      "container": "appGroupUserDefaults"
+    },
+    "android": {
+      "container": "sharedPreferences"
+    }
+  }
+}

@@ -1,0 +1,238 @@
+// ignore_for_file: avoid_relative_lib_imports
+// Las fuentes del ejemplo no son parte del paquete publicado; el test las
+// ejercita en su ubicación real del repo.
+import 'package:flutter_native_widgets/flutter_native_widgets_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../example/order/lib/generated/order_controller.dart';
+import '../example/order/lib/order_preparation.dart';
+
+class FakeBridge extends FlutterNativeWidgetsPlatform {
+  final values = <String, int>{};
+  final updates = <String>[];
+
+  @override
+  Future<int?> readCounter(String id) async => values[id];
+
+  @override
+  Future<void> updateCounter(String id, int value) async {
+    values[id] = value;
+    updates.add('$id=$value');
+  }
+}
+
+class MemCache implements OrderCache {
+  String? content;
+  @override
+  Future<String?> read() async => content;
+  @override
+  Future<void> write(String json) async => content = json;
+}
+
+class _StoreAdapter implements IntStore {
+  _StoreAdapter(this.bridge);
+  final FakeBridge bridge;
+  @override
+  Future<void> write(String key, int value) => bridge.updateCounter(key, value);
+  @override
+  Future<int?> read(String key) => bridge.readCounter(key);
+}
+
+OrderPreparation build(
+  FakeBridge bridge,
+  MemCache cache, {
+  OrderFetcher? fetcher,
+}) => OrderPreparation(
+  widgetController: const OrderWidgetController(),
+  store: _StoreAdapter(bridge),
+  cache: cache,
+  fetcher: fetcher,
+);
+
+void main() {
+  late FakeBridge bridge;
+  late MemCache cache;
+  late OrderPreparation preparation;
+
+  setUp(() {
+    bridge = FakeBridge();
+    FlutterNativeWidgetsPlatform.instance = bridge;
+    cache = MemCache();
+    preparation = build(bridge, cache);
+  });
+
+  test('estado inicial: demo 2+1+3=6, todo a 0', () async {
+    await preparation.restore();
+    expect(preparation.total, 0);
+    expect(preparation.totalUnits, 6);
+    expect(preparation.complete, isFalse);
+    expect(preparation.order.lines.map((l) => l.quantity), [2, 1, 3]);
+  });
+
+  test('preparar por línea persiste línea y agregado del widget', () async {
+    await preparation.restore();
+    await preparation.prepare(0);
+    await preparation.prepare(0);
+    await preparation.prepare(2);
+    expect(preparation.total, 3);
+    expect(bridge.values['flutter_native_widgets.order'], 3);
+    expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
+    expect(bridge.values['flutter_native_widgets.order.line.l3'], 1);
+  });
+
+  test('exceso rechazado con StateError sin persistir nada', () async {
+    await preparation.restore();
+    await preparation.prepare(1); // línea l2: máximo 1
+    final writesBefore = bridge.updates.length;
+    await expectLater(preparation.prepare(1), throwsStateError);
+    expect(preparation.preparedAt(1), 1);
+    expect(bridge.updates.length, writesBefore);
+  });
+
+  test('corregir resta de a una unidad y rechaza en cero', () async {
+    await preparation.restore();
+    await preparation.prepare(0);
+    await preparation.correct(0);
+    expect(preparation.preparedAt(0), 0);
+    expect(bridge.values['flutter_native_widgets.order'], 0);
+    await expectLater(preparation.correct(0), throwsStateError);
+  });
+
+  test('pulsaciones rápidas no pierden ni duplican unidades', () async {
+    await preparation.restore();
+    final results = await Future.wait([
+      for (var i = 0; i < 3; i++)
+        preparation.prepare(0).then((_) => true).catchError((_) => false),
+      for (var i = 0; i < 2; i++)
+        preparation.prepare(2).then((_) => true).catchError((_) => false),
+    ]);
+    expect(results.where((ok) => ok).length, 4);
+    expect(preparation.preparedAt(0), 2);
+    expect(preparation.preparedAt(2), 2);
+    expect(preparation.total, 4);
+    expect(bridge.values['flutter_native_widgets.order'], 4);
+  });
+
+  test('completar 6/6 marca listo', () async {
+    await preparation.restore();
+    for (var i = 0; i < preparation.order.lines.length; i++) {
+      while (preparation.preparedAt(i) < preparation.order.lines[i].quantity) {
+        await preparation.prepare(i);
+      }
+    }
+    expect(preparation.total, 6);
+    expect(preparation.complete, isTrue);
+    expect(bridge.values['flutter_native_widgets.order'], 6);
+  });
+
+  test('restauración tras cierre recupera detalle y progreso', () async {
+    await preparation.restore();
+    await preparation.prepare(0);
+    await preparation.prepare(2);
+    await preparation.prepare(2);
+    final restored = build(bridge, cache);
+    await restored.restore();
+    expect(restored.preparedAt(0), 1);
+    expect(restored.preparedAt(2), 2);
+    expect(restored.total, 3);
+  });
+
+  test('restauración recalcula agregado divergente desde las líneas', () async {
+    bridge.values['flutter_native_widgets.order.line.l1'] = 2;
+    bridge.values['flutter_native_widgets.order.line.l3'] = 3;
+    bridge.values['flutter_native_widgets.order'] = 1; // divergente
+    await preparation.restore();
+    expect(preparation.total, 5);
+    expect(bridge.values['flutter_native_widgets.order'], 5);
+  });
+
+  test('operar antes de restore lanza StateError', () async {
+    await expectLater(preparation.prepare(0), throwsStateError);
+  });
+
+  group('sincronización con el servidor de ejemplo', () {
+    const remote =
+        '{"version": 2, "lines": ['
+        '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 4},'
+        '{"id": "l9", "title": "Nuevo título (ejemplo)", "quantity": 2}]}';
+
+    test(
+      'refresh aplica líneas nuevas conservando progreso recortado',
+      () async {
+        await preparation.restore();
+        preparation = build(bridge, cache, fetcher: () async => remote);
+        await preparation.restore();
+        await preparation.prepare(0);
+        await preparation.prepare(0);
+        await preparation.prepare(2); // l3 desaparecerá
+        final ok = await preparation.refresh();
+        expect(ok, isTrue);
+        expect(preparation.order.version, 2);
+        expect(preparation.order.lines.map((l) => l.id), ['l1', 'l9']);
+        expect(preparation.preparedAt(0), 2); // conservado
+        expect(preparation.preparedAt(1), 0); // nueva a 0
+        expect(preparation.prepared.containsKey('l3'), isFalse);
+        expect(preparation.totalUnits, 6);
+        expect(bridge.values['flutter_native_widgets.order'], 2);
+        expect(cache.content, remote); // caché persistida
+      },
+    );
+
+    test('refresh recorta lo preparado cuando baja la cantidad', () async {
+      const shrunk =
+          '{"version": 3, "lines": ['
+          '{"id": "l1", "title": "t", "quantity": 1}]}';
+      preparation = build(bridge, cache, fetcher: () async => shrunk);
+      await preparation.restore();
+      await preparation.prepare(0);
+      await preparation.prepare(0);
+      await preparation.refresh();
+      expect(preparation.preparedAt(0), 1);
+      expect(bridge.values['flutter_native_widgets.order.line.l1'], 1);
+      expect(bridge.values['flutter_native_widgets.order'], 1);
+    });
+
+    test('fallo de red conserva íntegro el último estado válido', () async {
+      preparation = build(
+        bridge,
+        cache,
+        fetcher: () async => throw Exception('sin red'),
+      );
+      await preparation.restore();
+      await preparation.prepare(0);
+      final ok = await preparation.refresh();
+      expect(ok, isFalse);
+      expect(preparation.order.version, 0); // demo intacto
+      expect(preparation.preparedAt(0), 1);
+      expect(preparation.total, 1);
+      expect(bridge.values['flutter_native_widgets.order'], 1);
+    });
+
+    test(
+      'respuesta inválida conserva el estado igual que un fallo de red',
+      () async {
+        preparation = build(bridge, cache, fetcher: () async => 'no es json');
+        await preparation.restore();
+        await preparation.prepare(0);
+        expect(await preparation.refresh(), isFalse);
+        expect(preparation.preparedAt(0), 1);
+        expect(preparation.order.version, 0);
+      },
+    );
+
+    test(
+      'tras refresh, restore usa la caché del servidor y no el demo',
+      () async {
+        preparation = build(bridge, cache, fetcher: () async => remote);
+        await preparation.restore();
+        await preparation.refresh();
+        await preparation.prepare(1); // l9
+        final reopened = build(bridge, cache);
+        await reopened.restore();
+        expect(reopened.order.version, 2);
+        expect(reopened.order.lines.map((l) => l.id), ['l1', 'l9']);
+        expect(reopened.preparedAt(1), 1);
+      },
+    );
+  });
+}

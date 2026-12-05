@@ -155,4 +155,32 @@ const w = CounterWidgetDefinition(id: 'counter', initialValue: 0, type: CounterV
       expect(irBaseName('flutter_native_widgets.counter'), 'counter');
     });
   });
+
+  test('displayTemplate produce nodo text con template y refs validados', () {
+    final result = extractWidgets('''
+const orderWidget = CounterWidgetDefinition(
+  id: 'flutter_native_widgets.order',
+  initialValue: 0,
+  type: CounterValueType.integer,
+  min: 0,
+  max: 6,
+  title: 'Pedido librería (ejemplo)',
+  displayTemplate: '{value}/6',
+);
+''');
+    expect(result.diagnostics, isEmpty);
+    expect(result.widgets, hasLength(1));
+    final textNode = result.widgets.single.ir.layout.children.first;
+    expect(textNode.props['template'], '{value}/6');
+    expect(textNode.props, isNot(contains('bind')));
+    expect(textNode.refs, ['value']);
+    expect(validateIr(result.widgets.single.ir), isEmpty);
+  });
+
+  test('sin displayTemplate el contador conserva el nodo bind de 0.1.0', () {
+    final result = extractWidgets(validDeclaration);
+    final textNode = result.widgets.single.ir.layout.children.first;
+    expect(textNode.props['bind'], 'value');
+    expect(textNode.props, isNot(contains('template')));
+  });
 }
