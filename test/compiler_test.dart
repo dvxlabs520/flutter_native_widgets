@@ -1,6 +1,6 @@
-import 'package:flutter_native_widgets/src/compiler/emit.dart';
-import 'package:flutter_native_widgets/src/compiler/extract.dart';
-import 'package:flutter_native_widgets/src/compiler/validate.dart';
+import 'package:flutter_home_widget_native/src/compiler/emit.dart';
+import 'package:flutter_home_widget_native/src/compiler/extract.dart';
+import 'package:flutter_home_widget_native/src/compiler/validate.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const validDeclaration = '''
@@ -186,7 +186,7 @@ const orderWidget = CounterWidgetDefinition(
 
   test('refs de plantilla desconocidas reportan posición exacta y una sola vez', () {
     const source = """
-import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_definition.dart';
 
 const w = CounterWidgetDefinition(
   id: 'app.counter',

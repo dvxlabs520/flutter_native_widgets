@@ -4,7 +4,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter_native_widgets/flutter_native_widgets_platform_interface.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/main.dart';

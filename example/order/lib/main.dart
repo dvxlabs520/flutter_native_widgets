@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
-import 'package:flutter_native_widgets/flutter_native_widgets.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'generated/order_controller.dart';

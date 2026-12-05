@@ -1,4 +1,4 @@
-import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_definition.dart';
 
 /// Same valid base declaration as `counter_valid.dart`.
 const baseDefinition = CounterWidgetDefinition(

@@ -1,5 +1,5 @@
 # Read the version, description, and repository URL from the root pubspec. Validate
-# the distribution metadata with pod lib lint flutter_native_widgets.podspec.
+# the distribution metadata with pod lib lint flutter_home_widget_native.podspec.
 require 'yaml'
 
 pubspec = YAML.load_file(File.join(__dir__, '..', 'pubspec.yaml'))
@@ -7,7 +7,7 @@ raise 'pubspec.yaml sin version' unless pubspec['version']
 raise 'pubspec.yaml sin repository' unless pubspec['repository']
 
 Pod::Spec.new do |s|
-  s.name             = 'flutter_native_widgets'
+  s.name             = 'flutter_home_widget_native'
   s.version          = pubspec['version']
   s.summary          = 'Widgets nativos de pantalla de inicio declarados en Dart.'
   s.description      = pubspec['description']
@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.license          = { :type => 'MIT', :file => '../LICENSE' }
   s.author           = { 'Flutter Native Widgets contributors' => pubspec['repository'] }
   s.source           = { :path => '.' }
-  s.source_files = 'flutter_native_widgets/Sources/flutter_native_widgets/**/*'
+  s.source_files = 'flutter_home_widget_native/Sources/flutter_home_widget_native/**/*'
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
 
@@ -25,5 +25,5 @@ Pod::Spec.new do |s|
 
   # The plugin uses UserDefaults in the App Group shared with the WidgetKit
   # extension.
-  s.resource_bundles = {'flutter_native_widgets_privacy' => ['flutter_native_widgets/Sources/flutter_native_widgets/PrivacyInfo.xcprivacy']}
+  s.resource_bundles = {'flutter_home_widget_native_privacy' => ['flutter_home_widget_native/Sources/flutter_home_widget_native/PrivacyInfo.xcprivacy']}
 end

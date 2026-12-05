@@ -1,6 +1,6 @@
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
-import 'flutter_native_widgets_pigeon.dart';
+import 'flutter_home_widget_native_pigeon.dart';
 
 abstract class FlutterNativeWidgetsPlatform extends PlatformInterface {
   /// Constructs a FlutterNativeWidgetsPlatform.

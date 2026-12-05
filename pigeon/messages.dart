@@ -5,13 +5,14 @@ import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
   PigeonOptions(
+    // Keep the channel names used by existing native clients.
     dartPackageName: 'flutter_native_widgets',
     dartOut: 'lib/src/messages.g.dart',
     kotlinOut:
         'android/src/main/kotlin/dev/openbot/flutter_native_widgets/Messages.g.kt',
     kotlinOptions: KotlinOptions(package: 'dev.openbot.flutter_native_widgets'),
     swiftOut: [
-      'ios/flutter_native_widgets/Sources/flutter_native_widgets/Messages.g.swift',
+      'ios/flutter_home_widget_native/Sources/flutter_home_widget_native/Messages.g.swift',
     ],
   ),
 )

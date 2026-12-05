@@ -4,11 +4,13 @@ This walkthrough was verified on December 5, 2026 with a separate app created by
 
 ## 1. Add the dependency
 
-For a local checkout, set the path in your app’s `pubspec.yaml`. Once the package is published, you can use the hosted version with the same CLI commands.
+Run `flutter pub add flutter_home_widget_native` from your app directory to install the package from pub.dev.
+
+For a local checkout, set the path in your app’s `pubspec.yaml`.
 
 ```yaml
 dependencies:
-  flutter_native_widgets:
+  flutter_home_widget_native:
     path: /path/to/flutter_native_widgets
 ```
 
@@ -19,7 +21,7 @@ Run `flutter pub get` from the app root.
 Create `lib/steps_widget_definition.dart`.
 
 ```dart
-import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_definition.dart';
 
 const stepsWidget = CounterWidgetDefinition(
   id: 'com.example.myapp.steps',
@@ -39,8 +41,8 @@ Omit `displayTemplate` to display the number by itself.
 Run the package executable from the app root. Replace the sample identifiers with the iOS App Group shared by your app and extension and the `applicationId` of your Android app.
 
 ```bash
-dart run flutter_native_widgets:fnw analyze lib/steps_widget_definition.dart
-dart run flutter_native_widgets:fnw generate lib/steps_widget_definition.dart \
+dart run flutter_home_widget_native:fnw analyze lib/steps_widget_definition.dart
+dart run flutter_home_widget_native:fnw generate lib/steps_widget_definition.dart \
   --app-group group.com.example.myapp \
   --android-package com.example.myapp
 ```

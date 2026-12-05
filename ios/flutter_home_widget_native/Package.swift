@@ -4,19 +4,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "flutter_native_widgets",
+    name: "flutter_home_widget_native",
     platforms: [
         .iOS("15.0")
     ],
     products: [
-        .library(name: "flutter-native-widgets", targets: ["flutter_native_widgets"])
+        .library(name: "flutter-home-widget-native", targets: ["flutter_home_widget_native"])
     ],
     dependencies: [
         .package(name: "FlutterFramework", path: "../FlutterFramework")
     ],
     targets: [
         .target(
-            name: "flutter_native_widgets",
+            name: "flutter_home_widget_native",
             dependencies: [
                 .product(name: "FlutterFramework", package: "FlutterFramework")
             ],

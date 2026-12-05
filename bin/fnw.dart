@@ -1,7 +1,7 @@
-/// `fnw` — the flutter_native_widgets compiler CLI.
+/// `fnw` — the flutter_home_widget_native compiler CLI.
 ///
-/// `dart run flutter_native_widgets:fnw analyze <definition.dart>`
-/// `dart run flutter_native_widgets:fnw generate <definition.dart> [--out <dir>]`
+/// `dart run flutter_home_widget_native:fnw analyze <definition.dart>`
+/// `dart run flutter_home_widget_native:fnw generate <definition.dart> [--out <dir>]`
 ///
 /// `analyze` statically reads a declaration file and prints diagnostics for
 /// unknown field references, bad parameters and range problems.
@@ -13,10 +13,10 @@ library;
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:flutter_native_widgets/src/compiler/emit.dart';
-import 'package:flutter_native_widgets/src/compiler/extract.dart';
-import 'package:flutter_native_widgets/src/compiler/native_emit.dart';
-import 'package:flutter_native_widgets/src/compiler/validate.dart';
+import 'package:flutter_home_widget_native/src/compiler/emit.dart';
+import 'package:flutter_home_widget_native/src/compiler/extract.dart';
+import 'package:flutter_home_widget_native/src/compiler/native_emit.dart';
+import 'package:flutter_home_widget_native/src/compiler/validate.dart';
 
 void main(List<String> args) {
   final parser = ArgParser()

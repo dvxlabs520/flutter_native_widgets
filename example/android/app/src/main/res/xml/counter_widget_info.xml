@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GENERATED — flutter_native_widgets 0.1.0, contador
+<!-- GENERATED — flutter_home_widget_native 0.1.0, contador
      'flutter_native_widgets.counter' -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="110dp"

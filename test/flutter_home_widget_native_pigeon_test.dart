@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_native_widgets/flutter_native_widgets_pigeon.dart';
-import 'package:flutter_native_widgets/src/messages.g.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_pigeon.dart';
+import 'package:flutter_home_widget_native/src/messages.g.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

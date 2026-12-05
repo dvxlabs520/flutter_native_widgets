@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import 'flutter_native_widgets_platform_interface.dart';
+import 'flutter_home_widget_native_platform_interface.dart';
 import 'src/messages.g.dart';
 
 /// An implementation of [FlutterNativeWidgetsPlatform] that uses Pigeon, for

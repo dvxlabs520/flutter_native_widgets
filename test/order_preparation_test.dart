@@ -1,6 +1,6 @@
 // ignore_for_file: avoid_relative_lib_imports
 // Exercise the example sources at their location in the repository.
-import 'package:flutter_native_widgets/flutter_native_widgets_platform_interface.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../example/order/lib/generated/order_controller.dart';

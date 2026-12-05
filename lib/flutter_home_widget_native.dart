@@ -1,6 +1,6 @@
-import 'flutter_native_widgets_platform_interface.dart';
+import 'flutter_home_widget_native_platform_interface.dart';
 
-export 'flutter_native_widgets_definition.dart';
+export 'flutter_home_widget_native_definition.dart';
 
 /// Typed API for home screen counters in version 0.1.0.
 ///

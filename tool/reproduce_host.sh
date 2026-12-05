@@ -53,7 +53,7 @@ flutter create --org dev.openbot.fnwexample --project-name "$PROJECT" \
 echo "== Host pubspec (local plugin dependency and material_ui)"
 cat > "$HOST_DIR/pubspec.yaml" <<PUBSPEC
 name: $PROJECT
-description: Temporary host for the flutter_native_widgets 0.1.0 example.
+description: Temporary host for the flutter_home_widget_native 0.1.0 example.
 publish_to: none
 version: 0.1.0
 
@@ -65,7 +65,7 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   cupertino_icons: ^1.0.8
-  flutter_native_widgets:
+  flutter_home_widget_native:
     path: $REPO_ROOT
 
 dev_dependencies:

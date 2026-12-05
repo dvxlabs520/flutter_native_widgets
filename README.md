@@ -1,6 +1,14 @@
-# flutter_native_widgets
+# flutter_home_widget_native
 
 Generate native home screen counters for iOS (WidgetKit) and Android (Jetpack Glance) from one Dart definition. Flutter updates the counter through a typed controller. The widget can read the last saved value even when the app is closed.
+
+## Installation
+
+From your Flutter app directory, run
+
+```bash
+flutter pub add flutter_home_widget_native
+```
 
 ## Try the offline book order demo
 
@@ -26,7 +34,7 @@ await const OrderWidgetController().update(4);
 Version 0.1.0 supports an integer counter with an initial value, a range, a title, and an optional display template.
 
 ```dart
-import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native_definition.dart';
 
 const counterWidget = CounterWidgetDefinition(
   id: 'flutter_native_widgets.counter',
@@ -41,8 +49,8 @@ const counterWidget = CounterWidgetDefinition(
 Run the package CLI from your Flutter app. Replace the App Group and Android application ID with your app’s identifiers.
 
 ```bash
-dart run flutter_native_widgets:fnw analyze lib/counter_widget_definition.dart
-dart run flutter_native_widgets:fnw generate lib/counter_widget_definition.dart \
+dart run flutter_home_widget_native:fnw analyze lib/counter_widget_definition.dart
+dart run flutter_home_widget_native:fnw generate lib/counter_widget_definition.dart \
   --app-group group.com.example.myapp --android-package com.example.myapp
 ```
 

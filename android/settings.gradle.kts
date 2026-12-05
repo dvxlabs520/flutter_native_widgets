@@ -1,1 +1,1 @@
-rootProject.name = "flutter_native_widgets"
+rootProject.name = "flutter_home_widget_native"

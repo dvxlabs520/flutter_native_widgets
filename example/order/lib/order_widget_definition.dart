@@ -4,7 +4,7 @@
 /// dart run bin/fnw.dart generate example/order/lib/order_widget_definition.dart
 library;
 
-import 'package:flutter_native_widgets/flutter_native_widgets.dart';
+import 'package:flutter_home_widget_native/flutter_home_widget_native.dart';
 
 const orderWidget = CounterWidgetDefinition(
   id: 'flutter_native_widgets.order',

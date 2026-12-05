@@ -4,7 +4,7 @@ This contract specifies the Dart definition, the `fnw` output, and the inputs co
 
 ## Dart definition
 
-A single `const` declaration describes the widget. Import `flutter_native_widgets_definition.dart` to use the pure Dart API.
+A single `const` declaration describes the widget. Import `flutter_home_widget_native_definition.dart` to use the pure Dart API.
 
 ```dart
 const counterWidget = CounterWidgetDefinition(
