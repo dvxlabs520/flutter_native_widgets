@@ -14,6 +14,10 @@ Directory buildHost({
   bool includeIos = true,
   bool includeAndroid = true,
   bool wrongEntitlementsPath = false,
+  bool embedInResources = false,
+  bool swiftNotInSources = false,
+  bool debugRunnerWrongEntitlements = false,
+  bool macroEntitlements = false,
 }) {
   final dir = Directory.systemTemp.createTempSync('fnw-doctor-');
 
@@ -56,8 +60,9 @@ Directory buildHost({
   }
 
   if (includeIos) {
-    // Grafo de objetos realista: ids hex de 24 chars, targets con
-    // buildConfigurationList -> configuraciones con buildSettings, fases.
+    // Grafo de objetos realista: targets con buildConfigurationList ->
+    // configuraciones Debug/Release con buildSettings, fase de embed en
+    // PlugIns (13) y fase Sources con StepsWidget.swift.
     const appexRef = 'AAAA00000000000000000001';
     const buildFile = 'AAAA00000000000000000002';
     const embedPhase = 'AAAA00000000000000000003';
@@ -67,12 +72,25 @@ Directory buildHost({
     const runnerConfList = 'AAAA00000000000000000007';
     const widgetConf = 'AAAA00000000000000000008';
     const runnerConf = 'AAAA00000000000000000009';
+    const swiftFileRef = 'AAAA00000000000000000010';
+    const swiftBuildFile = 'AAAA00000000000000000011';
+    const sourcesPhase = 'AAAA00000000000000000012';
+    const widgetConfRelease = 'AAAA00000000000000000013';
+    const runnerConfRelease = 'AAAA00000000000000000014';
     final widgetEntRel = wrongEntitlementsPath
         ? 'StepsWidget/Missing.entitlements'
         : 'StepsWidget/StepsWidget.entitlements';
+    final runnerEntDebug = macroEntitlements
+        ? '\$(SRCROOT)/Runner/Runner.entitlements'
+        : (debugRunnerWrongEntitlements
+              ? 'Runner/Wrong.entitlements'
+              : 'Runner/Runner.entitlements');
+    final dstSpec = embedInResources ? '7' : '13';
     final embedFiles = wired
         ? '  files = (\n    $buildFile /* StepsWidget.appex in Embed App Extensions */,\n  );\n'
         : '  files = (\n  );\n';
+    final sourcesFiles =
+        swiftNotInSources ? '' : '    $swiftBuildFile /* StepsWidget.swift in Sources */,\n';
     final pbx = iosTargetOnlyInComment
         ? '// StepsWidget would be nice\n'
         : '''
@@ -86,8 +104,21 @@ $buildFile /* StepsWidget.appex in Embed App Extensions */ = {
 };
 $embedPhase /* Embed App Extensions */ = {
   isa = PBXCopyFilesBuildPhase;
-  dstSubfolderSpec = 13;
+  dstSubfolderSpec = $dstSpec;
 $embedFiles};
+$swiftFileRef /* StepsWidget.swift */ = {
+  isa = PBXFileReference;
+  path = StepsWidget.swift;
+};
+$swiftBuildFile /* StepsWidget.swift in Sources */ = {
+  isa = PBXBuildFile;
+  fileRef = $swiftFileRef /* StepsWidget.swift */;
+};
+$sourcesPhase /* Sources */ = {
+  isa = PBXSourcesBuildPhase;
+  files = (
+$sourcesFiles  );
+};
 $widgetTarget /* StepsWidget */ = {
   isa = PBXNativeTarget;
   name = StepsWidget;
@@ -95,6 +126,9 @@ $widgetTarget /* StepsWidget */ = {
   productType = "com.apple.product-type.app-extension";
   productReference = $appexRef /* StepsWidget.appex */;
   buildConfigurationList = $widgetConfList /* config */;
+  buildPhases = (
+    $sourcesPhase /* Sources */,
+  );
 };
 $runnerTarget /* Runner */ = {
   isa = PBXNativeTarget;
@@ -110,16 +144,19 @@ $widgetConfList /* config */ = {
   isa = XCConfigurationList;
   buildConfigurations = (
     $widgetConf /* Debug */,
+    $widgetConfRelease /* Release */,
   );
 };
 $runnerConfList /* config */ = {
   isa = XCConfigurationList;
   buildConfigurations = (
     $runnerConf /* Debug */,
+    $runnerConfRelease /* Release */,
   );
 };
 $widgetConf /* Debug */ = {
   isa = XCBuildConfiguration;
+  name = Debug;
   buildSettings = {
     CODE_SIGN_ENTITLEMENTS = "$widgetEntRel";
     INFOPLIST_FILE = "StepsWidget/Info.plist";
@@ -127,6 +164,23 @@ $widgetConf /* Debug */ = {
 };
 $runnerConf /* Debug */ = {
   isa = XCBuildConfiguration;
+  name = Debug;
+  buildSettings = {
+    CODE_SIGN_ENTITLEMENTS = "$runnerEntDebug";
+    INFOPLIST_FILE = "Runner/Info.plist";
+  };
+};
+$widgetConfRelease /* Release */ = {
+  isa = XCBuildConfiguration;
+  name = Release;
+  buildSettings = {
+    CODE_SIGN_ENTITLEMENTS = "StepsWidget/StepsWidget.entitlements";
+    INFOPLIST_FILE = "StepsWidget/Info.plist";
+  };
+};
+$runnerConfRelease /* Release */ = {
+  isa = XCBuildConfiguration;
+  name = Release;
   buildSettings = {
     CODE_SIGN_ENTITLEMENTS = "Runner/Runner.entitlements";
     INFOPLIST_FILE = "Runner/Info.plist";
@@ -176,6 +230,10 @@ List<DoctorCheck> run(
   bool includeIos = true,
   bool includeAndroid = true,
   bool wrongEntitlementsPath = false,
+  bool embedInResources = false,
+  bool swiftNotInSources = false,
+  bool debugRunnerWrongEntitlements = false,
+  bool macroEntitlements = false,
 }) {
   final host = buildHost(
     wired: wired,
@@ -186,6 +244,10 @@ List<DoctorCheck> run(
     includeIos: includeIos,
     includeAndroid: includeAndroid,
     wrongEntitlementsPath: wrongEntitlementsPath,
+    embedInResources: embedInResources,
+    swiftNotInSources: swiftNotInSources,
+    debugRunnerWrongEntitlements: debugRunnerWrongEntitlements,
+    macroEntitlements: macroEntitlements,
   );
   addTearDown(() => host.deleteSync(recursive: true));
   return doctorChecks(
@@ -212,7 +274,7 @@ void main() {
   test('similar group under a foreign key fails both entitlement checks', () {
     final checks = run(Directory.systemTemp, groupUnderWrongKey: true);
     final ents = checks.where((c) => c.label.contains('grant the App Group'));
-    expect(ents, hasLength(2));
+    expect(ents, hasLength(4));
     expect(ents.every((c) => !c.ok), isTrue);
   });
 
@@ -246,9 +308,11 @@ void main() {
 
   test('CODE_SIGN_ENTITLEMENTS pointing elsewhere fails despite files on disk', () {
     final checks = run(Directory.systemTemp, wrongEntitlementsPath: true);
-    final ext = checks.where((c) => c.label.contains('StepsWidget entitlements'));
-    expect(ext, isNotEmpty);
-    expect(ext.every((c) => !c.ok), isTrue);
+    final debug = checks.singleWhere(
+      (c) => c.label.contains('StepsWidget (Debug)') && c.label.contains('grant the App Group'),
+    );
+    expect(debug.ok, isFalse);
+    expect(debug.fix, contains('Debug'));
   });
 
   group('generationCollision', () {
@@ -293,5 +357,39 @@ void main() {
         isNotNull,
       );
     });
+  });
+
+  test('SOL: appex embedded into Resources instead of PlugIns fails', () {
+    final checks = run(Directory.systemTemp, embedInResources: true);
+    final target = checks.singleWhere((c) => c.label.contains('extension target'));
+    expect(target.ok, isFalse);
+  });
+
+  test('SOL: swift file on disk but outside compile sources fails', () {
+    final checks = run(Directory.systemTemp, swiftNotInSources: true);
+    final src = checks.singleWhere((c) => c.label.contains('belong to the target'));
+    expect(src.ok, isFalse);
+    expect(src.fix, contains('compile sources'));
+  });
+
+  test('SOL: Debug-only wrong Runner entitlements fails with config in fix', () {
+    final checks = run(Directory.systemTemp, debugRunnerWrongEntitlements: true);
+    final debug = checks.singleWhere(
+      (c) => c.label.contains('Runner (Debug)') && c.label.contains('grant the App Group'),
+    );
+    expect(debug.ok, isFalse);
+    expect(debug.fix, contains('Debug'));
+    final release = checks.singleWhere(
+      (c) => c.label.contains('Runner (Release)') && c.label.contains('grant the App Group'),
+    );
+    expect(release.ok, isTrue);
+  });
+
+  test('SOL: SRCROOT macro entitlements resolve and pass', () {
+    final checks = run(Directory.systemTemp, macroEntitlements: true);
+    final debug = checks.singleWhere(
+      (c) => c.label.contains('Runner (Debug)') && c.label.contains('grant the App Group'),
+    );
+    expect(debug.ok, isTrue);
   });
 }

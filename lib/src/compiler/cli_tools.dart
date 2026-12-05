@@ -188,21 +188,20 @@ Map<String, PbxObject> parsePbxprojObjects(String text) {
   return objects;
 }
 
-/// Resolves the entitlements file each target is configured with, following
-/// the project object graph: target → buildConfigurationList → configurations
-/// → buildSettings.CODE_SIGN_ENTITLEMENTS. Returns target name → relative
-/// entitlements path.
-Map<String, String> entitlementsByTarget(Map<String, PbxObject> objects) {
-  final result = <String, String>{};
+/// Resolves the entitlements file each target configuration uses, following
+/// the project object graph: target -> buildConfigurationList -> each
+/// XCBuildConfiguration -> buildSettings.CODE_SIGN_ENTITLEMENTS. Normal path
+/// macros ($(SRCROOT), $(PROJECT_DIR)) expand to the ios/ directory. Returns
+/// target name -> configuration name -> entitlements path relative to ios/.
+Map<String, Map<String, String>> entitlementsByTargetConfig(
+  Map<String, PbxObject> objects,
+) {
+  final result = <String, Map<String, String>>{};
   for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget')) {
     final name = obj.scalar('name');
-    final configListId = obj.scalar('buildConfigurationList') ??
-        obj.refs('buildConfigurationList').firstOrNull;
-    // buildConfigurationList is a single reference `XXXX /* ... */` in the body.
-    final listRef = configListId ??
-        RegExp('buildConfigurationList\\s*=\\s*([A-F0-9]{24})')
-            .firstMatch(obj.body)
-            ?.group(1);
+    final listRef = RegExp('buildConfigurationList\\s*=\\s*([A-F0-9]{24})')
+        .firstMatch(obj.body)
+        ?.group(1);
     if (name == null || listRef == null) continue;
     final configList = objects[listRef];
     if (configList == null) continue;
@@ -210,10 +209,74 @@ Map<String, String> entitlementsByTarget(Map<String, PbxObject> objects) {
       final config = objects[configId];
       if (config == null) continue;
       final ent = config.scalar('CODE_SIGN_ENTITLEMENTS');
-      if (ent != null) result[name] = ent;
+      if (ent == null) continue;
+      final configName = config.scalar('name') ?? configId;
+      // xcconfig indirection: a baseConfigurationReference means build
+      // settings may come from a file the doctor cannot fully evaluate —
+      // still report the direct value, expanding normal path macros.
+      final expanded = ent
+          .replaceAll('\$(SRCROOT)', '.')
+          .replaceAll('\$(PROJECT_DIR)', '.')
+          .replaceAll('\$(SOURCE_ROOT)', '.');
+      result.putIfAbsent(name, () => {})[configName] = expanded;
     }
   }
   return result;
+}
+
+/// Whether the extension target actually compiles [widgetName].swift: the
+/// file appears in the target's PBXSourcesBuildPhase, or the target uses a
+/// synchronized root group covering the widget folder (Xcode 16 style) whose
+/// exceptions do not exclude it. A file that merely exists on disk does not
+/// count.
+bool widgetSourcesCompiled(Map<String, PbxObject> objects, String widgetName) {
+  PbxObject? widgetTarget;
+  for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget')) {
+    if (obj.scalar('name') == widgetName ||
+        obj.scalar('productName') == widgetName) {
+      widgetTarget = obj;
+      break;
+    }
+  }
+  if (widgetTarget == null) return false;
+
+  // Xcode 16 synchronized groups: the target scans the folder itself.
+  for (final groupId in widgetTarget.refs('fileSystemSynchronizedGroups')) {
+    final group = objects[groupId];
+    if (group == null) continue;
+    final path = group.scalar('path') ?? group.scalar('name') ?? '';
+    if (path == widgetName || path.endsWith('/$widgetName')) {
+      // Exceptions can exclude files from an otherwise synchronized folder.
+      for (final exId in group.refs('exceptions')) {
+        final ex = objects[exId];
+        if (ex != null &&
+            ex.refs('membershipExceptions').isNotEmpty &&
+            ex.body.contains('$widgetName.swift')) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  // Classic explicit membership: the swift file in the sources phase.
+  for (final phaseId in widgetTarget.refs('buildPhases')) {
+    final phase = objects[phaseId];
+    if (phase == null || phase.isa != 'PBXSourcesBuildPhase') continue;
+    for (final buildFileId in phase.refs('files')) {
+      final buildFile = objects[buildFileId];
+      if (buildFile == null) continue;
+      final fileRefId = RegExp('fileRef\\s*=\\s*([A-F0-9]{24})')
+          .firstMatch(buildFile.body)
+          ?.group(1);
+      final file = fileRefId == null ? null : objects[fileRefId];
+      final name = file?.scalar('path') ?? file?.scalar('name');
+      if (name == '$widgetName.swift' || (name ?? '').endsWith('/$widgetName.swift')) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /// Result of linking a widget extension through the project object graph.
@@ -274,6 +337,9 @@ PbxWidgetLink linkWidgetExtension(
     for (final phaseId in host.refs('buildPhases')) {
       final phase = objects[phaseId];
       if (phase == null || phase.isa != 'PBXCopyFilesBuildPhase') continue;
+      // Only the PlugIns destination (13) embeds an app extension — copying
+      // the appex into Resources (7) or anywhere else does not install it.
+      if (phase.scalar('dstSubfolderSpec') != '13') continue;
       for (final buildFileId in phase.refs('files')) {
         final buildFile = objects[buildFileId];
         if (buildFile == null) continue;
@@ -440,7 +506,7 @@ List<DoctorCheck> doctorChecks({
       final pbxText =
           _read(File('$root/ios/Runner.xcodeproj/project.pbxproj')) ?? '';
       final objects = parsePbxprojObjects(pbxText);
-      final entitlementsPaths = entitlementsByTarget(objects);
+      final entitlementsConfigs = entitlementsByTargetConfig(objects);
       final appEntitlementsText =
           _read(File('${genDir.path}/native/ios/App.entitlements')) ?? '';
       final groupMatch = RegExp(
@@ -462,11 +528,15 @@ List<DoctorCheck> doctorChecks({
                 : 'run `ruby <package>/tool/ios_wire_widget_extension.rb ios $widgetName <app-group>` as the generated ios/INTEGRATION.md describes',
           ),
         );
+        final sourcesOnDisk =
+            File('$root/ios/$widgetName/$widgetName.swift').existsSync();
         checks.add(
           DoctorCheck(
-            File('$root/ios/$widgetName/$widgetName.swift').existsSync(),
-            'extension sources present at ios/$widgetName/',
-            'copy the generated native/ios/$widgetName folder into ios/ (the wiring script does it)',
+            sourcesOnDisk && widgetSourcesCompiled(objects, widgetName),
+            'extension sources at ios/$widgetName/ belong to the target',
+            sourcesOnDisk
+                ? '$widgetName.swift exists but is not in the target compile sources (nor a synchronized group) — add it to the $widgetName target'
+                : 'copy the generated native/ios/$widgetName folder into ios/ (the wiring script does it)',
           ),
         );
         if (group != null) {
@@ -474,8 +544,8 @@ List<DoctorCheck> doctorChecks({
           // with — follow CODE_SIGN_ENTITLEMENTS in the project, not
           // conventional paths that may sit on disk unused.
           for (final target in ['Runner', widgetName]) {
-            final rel = entitlementsPaths[target];
-            if (rel == null) {
+            final configs = entitlementsConfigs[target];
+            if (configs == null || configs.isEmpty) {
               checks.add(
                 DoctorCheck(
                   false,
@@ -485,14 +555,21 @@ List<DoctorCheck> doctorChecks({
               );
               continue;
             }
-            final entText = _read(File('$root/ios/$rel')) ?? '';
-            checks.add(
-              DoctorCheck(
-                entText.isNotEmpty && plistGrantsAppGroup(entText, group),
-                '$target entitlements ($rel) grant the App Group $group',
-                'add the App Groups capability with exactly $group to the $target target',
-              ),
-            );
+            // Every configuration must resolve to a real file granting the
+            // group — a correct Release does not excuse a broken Debug.
+            for (final entry in configs.entries) {
+              final rel = entry.value.startsWith('./')
+                  ? entry.value.substring(2)
+                  : entry.value;
+              final entText = _read(File('$root/ios/$rel')) ?? '';
+              checks.add(
+                DoctorCheck(
+                  entText.isNotEmpty && plistGrantsAppGroup(entText, group),
+                  '$target (${entry.key}) entitlements ($rel) grant the App Group $group',
+                  'configuration ${entry.key} of $target points at $rel — grant exactly $group there or fix CODE_SIGN_ENTITLEMENTS',
+                ),
+              );
+            }
           }
         }
         final infoPlistText =

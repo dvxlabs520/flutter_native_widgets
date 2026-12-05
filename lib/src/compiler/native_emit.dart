@@ -42,8 +42,33 @@ String _storageKey(WidgetIr ir, IrField field) {
   return '$key.${field.name}';
 }
 
-String _escapeSwiftLiteral(String value) =>
-    value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n');
+/// Escapes a Dart string for use inside a Swift string literal. Control
+/// characters become valid Swift escapes (`\\r`, `\\n`, `\\t` or `\\u{XX}`),
+/// backslashes and quotes are doubled/escaped, and printable Unicode passes
+/// through unchanged. Without this, a raw carriage return in user content
+/// breaks compilation of the generated widget.
+String _escapeSwiftLiteral(String value) {
+  final buffer = StringBuffer();
+  for (final codeUnit in value.codeUnits) {
+    switch (codeUnit) {
+      case 0x5C: // backslash
+        buffer.write('\\\\');
+      case 0x22: // double quote
+        buffer.write('\\"');
+      case 0x0A:
+        buffer.write('\\n');
+      case 0x0D:
+        buffer.write('\\r');
+      case 0x09:
+        buffer.write('\\t');
+      case < 0x20 || == 0x7F:
+        buffer.write('\\u{${codeUnit.toRadixString(16)}}');
+      default:
+        buffer.writeCharCode(codeUnit);
+    }
+  }
+  return buffer.toString();
+}
 
 String _escapeKotlinLiteral(String value) => value
     .replaceAll('\\', '\\\\')

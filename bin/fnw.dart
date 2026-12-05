@@ -153,9 +153,12 @@ void main(List<String> args) {
     }
     final target = File(path);
     final definitionContent = createTemplate(id: id, title: title);
-    // Full plan: the definition file plus every artifact generation would
-    // write. The template is extracted in memory — nothing on disk yet.
-    final plan = <String, String>{path: definitionContent};
+    // Full plan as an ordered list of (path, content) pairs — validated for
+    // duplicate destinations BEFORE collapsing into a map, because a map
+    // would silently drop the first of two different contents sharing a path.
+    final planEntries = <MapEntry<String, String>>[
+      MapEntry(path, definitionContent),
+    ];
     if (command['generate'] as bool) {
       final extraction = extractWidgets(definitionContent, path: path);
       if (extraction.widgets.isEmpty || extraction.hasErrors) {
@@ -168,7 +171,7 @@ void main(List<String> args) {
       final androidPackage = command['android-package'] as String;
       for (final w in extraction.widgets) {
         final base = irBaseName(w.ir.id);
-        plan.addAll(
+        planEntries.addAll(
           planWidgetArtifacts(
             outDir: outDir,
             base: base,
@@ -181,10 +184,35 @@ void main(List<String> args) {
               ])
                 source.relativePath: source.content,
             },
-          ),
+          ).entries,
         );
       }
     }
+    // Duplicate destinations on normalized paths are usage errors — an
+    // aliasing --path/--out combination must never write two different
+    // contents to the same file.
+    final seen = <String, String>{};
+    for (final entry in planEntries) {
+      final norm =
+          File(entry.key).absolute.path.replaceAll(RegExp('/+'), '/');
+      final first = seen[norm];
+      if (first != null) {
+        stderr.writeln(
+          'fnw create: destinations "$first" and "${entry.key}" are the same '
+          'file — choose a different --path or --out.',
+        );
+        exit(2);
+      }
+      seen[norm] = entry.key;
+      if (FileSystemEntity.typeSync(entry.key) ==
+          FileSystemEntityType.directory) {
+        stderr.writeln(
+          'fnw create: ${entry.key} is a directory — nothing written.',
+        );
+        exit(1);
+      }
+    }
+    final plan = Map.fromEntries(planEntries);
     final conflicts = preflightConflicts(
       plan,
       force: command['force'] as bool,
@@ -198,10 +226,30 @@ void main(List<String> args) {
       }
       exit(1);
     }
-    // Everything planned and clear: write it all now.
-    for (final entry in plan.entries) {
-      final file = File(entry.key)..parent.createSync(recursive: true);
-      file.writeAsStringSync(entry.value);
+    // Everything planned and clear: write it all now. If any write fails,
+    // roll back — delete what we created and restore what we replaced — so a
+    // failed create never leaves the tree half-written.
+    final created = <File>[];
+    final replaced = <File, String>{};
+    try {
+      for (final entry in plan.entries) {
+        final file = File(entry.key);
+        if (file.existsSync()) {
+          replaced[file] = file.readAsStringSync();
+        }
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(entry.value);
+        if (!replaced.containsKey(file)) created.add(file);
+      }
+    } catch (e) {
+      for (final file in created) {
+        if (file.existsSync()) file.deleteSync();
+      }
+      for (final entry in replaced.entries) {
+        entry.key.writeAsStringSync(entry.value);
+      }
+      stderr.writeln('fnw create: write failed ($e) — rolled back, nothing changed.');
+      exit(1);
     }
     stdout.writeln('fnw: wrote $path');
     if (command['generate'] as bool) {
