@@ -217,7 +217,15 @@ echo "== verificación del host: pub get, analyze, test"
 (cd "$HOST_DIR" && flutter pub get >/dev/null && dart analyze && flutter test)
 
 if [ "$BUILD" = "1" ]; then
-  if ! command -v java >/dev/null 2>&1 && [ -z "${JAVA_HOME:-}" ]; then
+  # /usr/bin/java de macOS es un stub sin JVM: si no hay JDK usable, recurre
+  # al openjdk de Homebrew (no enlazado en /Library/Java por falta de sudo).
+  if ! java -version >/dev/null 2>&1; then
+    BREW_JDK="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+    if [ -z "${JAVA_HOME:-}" ] && [ -x "$BREW_JDK/bin/java" ]; then
+      export JAVA_HOME="$BREW_JDK"
+    fi
+  fi
+  if ! java -version >/dev/null 2>&1 && [ -z "${JAVA_HOME:-}" ]; then
     echo "aviso: Gradle necesita un JDK 17+ (JAVA_HOME o java en PATH);"
     echo "       sin él se omite la compilación del APK."
   elif ls "$HOME/Library/Android/sdk/platform-tools/adb" >/dev/null 2>&1; then

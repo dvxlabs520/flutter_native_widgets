@@ -1,11 +1,11 @@
 {
-  "version": 5,
+  "version": 8,
   "lines": [
     {
       "id": "l1",
       "title": "El nombre de la rosa (ejemplo)",
       "quantity": 2,
-      "prepared": 2
+      "prepared": 1
     },
     {
       "id": "l2",
@@ -17,7 +17,7 @@
       "id": "l3",
       "title": "La sombra del viento (ejemplo)",
       "quantity": 3,
-      "prepared": 2
+      "prepared": 1
     }
   ]
 }
