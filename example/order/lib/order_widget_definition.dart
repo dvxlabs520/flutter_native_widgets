@@ -1,8 +1,7 @@
-/// Declaración del segundo ejemplo 0.1.0: progreso de preparación de un
-/// pedido de librería (DATOS DE EJEMPLO, ficticios).
+/// Widget definition for the fictional book order example.
 ///
-/// Compilar con:
-///   dart run bin/fnw.dart generate example/order/order_widget_definition.dart
+/// Generate from the repository root with:
+/// dart run bin/fnw.dart generate example/order/lib/order_widget_definition.dart
 library;
 
 import 'package:flutter_native_widgets/flutter_native_widgets.dart';

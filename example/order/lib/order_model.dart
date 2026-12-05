@@ -1,11 +1,11 @@
-/// Modelo del pedido de demostración y sincronización con el servidor local
-/// de ejemplo. DATOS DE EJEMPLO: todo el contenido es ficticio.
+/// Book order models for the offline demo and optional server integration. All order
+/// data is fictional.
 library;
 
 import 'dart:convert';
 
-/// Una línea del pedido: [id] estable (la asigna el servidor o el juego de
-/// datos de ejemplo), [title] visible y [quantity] total pedida.
+/// An order line with a stable [id] from the server or sample data, a display
+/// [title], and the requested [quantity].
 final class OrderLine {
   const OrderLine({
     required this.id,
@@ -18,8 +18,8 @@ final class OrderLine {
   final String title;
   final int quantity;
 
-  /// Progreso remoto opcional (0..[quantity]): cuando el servidor lo incluye,
-  /// es autoritativo para esta línea al aplicar una versión nueva.
+  /// Optional remote progress from zero to [quantity]. A newer version that includes
+  /// this field overrides local progress for this line.
   final int? prepared;
 
   factory OrderLine.fromJson(Map<String, dynamic> json) => OrderLine(
@@ -37,8 +37,8 @@ final class OrderLine {
   };
 }
 
-/// Pedido versionado tal como lo expone el servidor de ejemplo:
-/// `GET /order` responde `{"version": N, "lines": [...]}`.
+/// A versioned order. The sample server returns `{"version": N, "lines": [...]}`
+/// from GET /order.
 final class Order {
   const Order({required this.version, required this.lines});
 
@@ -59,8 +59,8 @@ final class Order {
   };
 }
 
-/// Juego de datos de demostración incorporado: 2 + 1 + 3 = 6 unidades.
-/// Se usa antes del primer contacto con el servidor y como respaldo offline.
+/// Built-in order with six copies across three titles. Used before first contact
+/// with the server and as an offline fallback.
 const demoOrder = Order(
   version: 0,
   lines: [
@@ -70,10 +70,8 @@ const demoOrder = Order(
   ],
 );
 
-/// Progreso de muestra por línea para la demo autónoma (sin servidor):
-/// siembra 1+0+1 = 2/6; actualización 2+0+2 = 4/6. Todas las líneas llevan
-/// `prepared` explícito — el resultado es determinista sea cual sea la
-/// edición local previa (el progreso remoto es autoritativo en su línea).
+/// Per-line sample progress. The initial counts add up to 2/6 and the update adds up
+/// to 4/6. Explicit prepared counts override earlier local edits.
 const _seedPrepared = {'l1': 1, 'l2': 0, 'l3': 1};
 const _updatePrepared = {'l1': 2, 'l2': 0, 'l3': 2};
 
@@ -92,14 +90,11 @@ String _sampleJson(int version, Map<String, int> prepared) => jsonEncode(
   ).toJson(),
 );
 
-/// Pedido de muestra inicial de la demo autónoma, versionado: el mismo
-/// catálogo de [demoOrder] con el progreso remoto ya avanzado a 2/6. La app
-/// lo aplica en la primera ejecución (sin caché previa) por la misma ruta de
-/// sincronización que una respuesta del servidor.
+/// Initial versioned sample with the same catalog as [demoOrder] and 2/6 copies
+/// ready. On a fresh installation the app applies it through the server
+/// synchronization path.
 String sampleSeedJson(int version) => _sampleJson(version, _seedPrepared);
 
-/// Actualización de muestra de la demo autónoma, versionada: mismo catálogo
-/// con el progreso remoto avanzado a 4/6. Es la «respuesta del servidor»
-/// incorporada: la acción de muestra de la app la aplica por la misma ruta
-/// de sincronización/controlador, sin red, servidor ni herramientas extra.
+/// Versioned offline update with 4/6 copies ready. The sample button applies it
+/// through the same controller path as a server response.
 String sampleUpdateJson(int version) => _sampleJson(version, _updatePrepared);

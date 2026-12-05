@@ -1,85 +1,66 @@
-# Preparar un pedido de librería
+# Book order example
 
-Esta demo incluye un pedido de tres títulos y seis ejemplares. La app y el
-widget funcionan sin conexión. Puedes abrirlos directamente tras instalar la
-APK. La preparación del proyecto utiliza Dart, incluido en Flutter.
+Prepare an order for six copies of three book titles and watch the home screen widget track the total. The app includes the order and a sample update, so the demo works offline as soon as you install the APK.
 
-## Probar la demo
+## Try the demo
 
-1. Abre **Preparar pedido**. En una instalación nueva aparecen dos ejemplares preparados de seis. Si ya hay un pedido guardado, la app lo recupera.
-2. Añade el widget del pedido a la pantalla de inicio desde la galería de widgets del teléfono.
-3. En la app, pulsa **Aplicar actualización de muestra (4/6)**. Dos títulos pasan a tener dos ejemplares preparados cada uno. Vuelve al inicio para consultar el total en el widget.
-4. Usa **+** y **−** para preparar o corregir unidades por título. Cierra y vuelve a abrir la app para comprobar que conserva el pedido.
+1. Open the order app. A fresh installation starts with two of six copies ready. On later launches, the app restores your saved order.
+2. Add the order widget from your phone’s home screen widget picker.
+3. In the app, tap the sample update button labeled **4/6**. Two titles now have two copies ready each. Return to the home screen and check the new total on the same widget.
+4. Use **+** and **−** to adjust the number ready for each title. Close and reopen the app to check that it retains your progress.
 
-El botón carga una revisión incluida en la app. Esa revisión recorre la misma
-validación, persistencia y actualización del controlador que los datos de una API.
+The sample update uses the same validation, storage, and controller calls as a response from an API.
 
-## Ejecutar desde el código fuente
+## Run from source
 
-Con Flutter y las herramientas de tu plataforma configuradas, ejecuta desde
-la raíz del repositorio y selecciona tu dispositivo si Flutter te lo pide.
+With Flutter and the platform build tools installed, run the following from the repository root. Select your device if Flutter prompts you.
 
 ```bash
-pedido_host="$(mktemp -d)/fnw_order_host"
-tool/reproduce_host.sh --example=order "$pedido_host"
-cd "$pedido_host"
+order_host="$(mktemp -d)/fnw_order_host"
+tool/reproduce_host.sh --example=order "$order_host"
+cd "$order_host"
 flutter run
 ```
 
-El comando genera las fuentes de WidgetKit y Glance e integra el widget en
-el proyecto de ejemplo. También ejecuta el análisis y las pruebas de la app.
-Para compilar la APK desde ese proyecto, usa `flutter build apk --release`.
+The script generates the WidgetKit and Glance sources, integrates them into the example host, and runs analysis and tests. To build a release APK, run `flutter build apk --release` in the host directory.
 
-## Usar los datos de tu app
+## Use data from your app
 
-Cuando tu app recibe un cambio de su fuente de datos, pasa el total al
-controlador generado. El controlador guarda el entero en el almacenamiento
-nativo y solicita el refresco del widget. El sistema decide cuándo mostrarlo.
+When an order changes, pass the total to the generated controller. It persists the integer in native storage and requests a widget refresh. The operating system schedules the display update.
 
 ```dart
 import 'generated/order_controller.dart';
 
-Future<void> actualizarPedido(Iterable<int> unidadesPreparadas) async {
-  final total = unidadesPreparadas.fold<int>(0, (suma, unidades) => suma + unidades);
+Future<void> updateOrder(Iterable<int> preparedCopies) async {
+  final total = preparedCopies.fold<int>(0, (sum, copies) => sum + copies);
   await const OrderWidgetController().update(total);
 }
 ```
 
-El ejemplo define un rango de 0 a 6 y la plantilla `{value}/6`.
-`update` rechaza valores fuera de rango y `read` recupera el último total
-guardado. [Definición del widget](lib/order_widget_definition.dart)
+The [widget definition](lib/order_widget_definition.dart) accepts values from 0 to 6 and displays `{value}/6`. The controller rejects out-of-range updates. Use `read` to retrieve the last stored total.
 
-### Integración opcional con una API existente
+### Connect an existing API (optional)
 
-Si ya tienes una API compatible, puedes apuntar una compilación del ejemplo
-a tu URL base HTTPS. Desde la raíz, define `ORDER_SERVER_URL` con tu URL y
-ejecuta lo siguiente.
+Set `ORDER_SERVER_URL` to your HTTPS base URL before running these commands from the repository root.
 
 ```bash
-pedido_host="$(mktemp -d)/fnw_order_host"
-ORDER_SERVER_URL="$ORDER_SERVER_URL" tool/reproduce_host.sh --example=order "$pedido_host"
-cd "$pedido_host"
+order_host="$(mktemp -d)/fnw_order_host"
+ORDER_SERVER_URL="$ORDER_SERVER_URL" tool/reproduce_host.sh --example=order "$order_host"
+cd "$order_host"
 flutter run --dart-define="ORDER_SERVER_URL=$ORDER_SERVER_URL"
 ```
 
-En este modo la app lee `GET /order` al arrancar, al volver a primer plano
-y al pulsar el botón de refresco. Un ejemplo de respuesta para cuatro
-ejemplares preparados es:
+In this mode, the app requests `GET /order` on startup, when it returns to the foreground, and when you tap refresh. This example response has four prepared copies.
 
 ```json
 {
   "version": 3,
   "lines": [
-    {"id": "l1", "title": "El nombre de la rosa", "quantity": 2, "prepared": 2},
-    {"id": "l2", "title": "Cien años de soledad", "quantity": 1, "prepared": 0},
-    {"id": "l3", "title": "La sombra del viento", "quantity": 3, "prepared": 2}
+    {"id": "l1", "title": "The Name of the Rose", "quantity": 2, "prepared": 2},
+    {"id": "l2", "title": "One Hundred Years of Solitude", "quantity": 1, "prepared": 0},
+    {"id": "l3", "title": "The Shadow of the Wind", "quantity": 3, "prepared": 2}
   ]
 }
 ```
 
-La app aplica las versiones más recientes. Cuando una línea trae
-`prepared`, adopta ese valor. Cuando se omite, conserva el progreso local
-de esa línea hasta el límite de la nueva cantidad. Un fallo de conexión o
-una respuesta inválida conserva el último pedido válido. La caché guarda
-el detalle y el almacenamiento nativo conserva el progreso por título y el total.
-[Implementación de la sincronización](lib/order_preparation.dart)
+The app applies newer versions. When a line includes `prepared`, that count replaces its local progress. When the field is omitted, the app keeps the local count up to the new quantity. A connection failure or invalid response leaves the last valid order available. The cache holds the order details, while native storage retains each title’s progress and the total. See the [synchronization logic](lib/order_preparation.dart).

@@ -69,8 +69,8 @@ void main(List<String> args) {
     stderr.writeln(d.format(path));
   }
 
-  // el extractor ya reporta las refs de plantilla con posición exacta; el
-  // validador del IR es respaldo — no duplicar el mismo campo desconocido.
+  // The extractor reports template errors at their source position. Keep the IR
+  // validator from reporting the same field again.
   final reportedRefs = {
     for (final d in result.diagnostics)
       if (d.code == 'FNW001')
@@ -112,12 +112,11 @@ void main(List<String> args) {
   outDir.createSync(recursive: true);
   final appGroup = command['app-group'] as String;
   final androidPackage = command['android-package'] as String;
-  // la configuración efectiva queda visible: con los valores por defecto el
-  // wiring nativo no corresponde a la app del consumidor y el widget falla
-  // en runtime silenciosamente.
+  // Print the effective configuration so consumers can spot identifiers that refer
+  // to a different host.
   stdout.writeln(
     'fnw: app-group=$appGroup android-package=$androidPackage'
-    '${command.wasParsed('app-group') && command.wasParsed('android-package') ? '' : '  (valores por defecto: ajusta --app-group y --android-package a tu app)'}',
+    '${command.wasParsed('app-group') && command.wasParsed('android-package') ? '' : '  (defaults in use: set --app-group and --android-package for your app)'}',
   );
   for (final w in result.widgets) {
     final base = irBaseName(w.ir.id);

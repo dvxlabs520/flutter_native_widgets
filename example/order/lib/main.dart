@@ -9,16 +9,15 @@ import 'package:material_ui/material_ui.dart';
 import 'generated/order_controller.dart';
 import 'order_preparation.dart';
 
-/// Controlador tipado generado por `fnw` desde `order_widget_definition.dart`:
-/// fija el id, el rango y el valor inicial del progreso del pedido.
+/// Typed controller generated from `order_widget_definition.dart`. It binds the ID,
+/// range, and initial order progress.
 const orderController = OrderWidgetController();
 
-/// Integración HTTP OPTATIVA: la demo es autónoma y no necesita servidor.
-/// Solo si se compila con `--dart-define=ORDER_SERVER_URL=http://<host>:<port>`
-/// la app sincroniza además contra ese endpoint explícito (ver README).
+/// Optional HTTP endpoint. Set `ORDER_SERVER_URL` with `--dart-define` at build time
+/// to enable synchronization. The demo works offline by default.
 const serverUrl = String.fromEnvironment('ORDER_SERVER_URL', defaultValue: '');
 
-/// true solo cuando la integración HTTP se configuró explícitamente.
+/// Whether the build explicitly configures an HTTP endpoint.
 final serverConfigured = serverUrl.isNotEmpty;
 
 final class BridgeIntStore implements IntStore {
@@ -32,19 +31,12 @@ final class BridgeIntStore implements IntStore {
   Future<int?> read(String key) => CounterWidgets.read(key);
 }
 
-/// Caché del último pedido conocido en un archivo privado de la app,
-/// resuelto solo con dart:io (sin plugins: en este Mac xcode-select apunta a
-/// las Command Line Tools y cualquier plugin con assets nativos rompe la
-/// fase de scripts de xcodebuild; ver example/order/README.md).
+/// Caches the last known order in a private app file without a storage plugin or
+/// additional native build hooks.
 final class FileOrderCache implements OrderCache {
-  /// Home del sandbox en iOS resuelto con NSHomeDirectory() de Foundation
-  /// llamado por dart:ffi. Platform.environment['HOME'] NO es una API
-  /// garantizada en iOS — ausente en runtimes recientes, con lo que la ruta
-  /// quedaba 'null/Documents/...' y la caché rompía el arranque — mientras
-  /// que NSHomeDirectory es la API soportada por la plataforma. dart:ffi es
-  /// parte del SDK de Dart: no añade plugins, hooks nativos ni pasos de
-  /// compilación (el motivo por el que la caché no usa path_provider, ver
-  /// README); Foundation y libobjc ya están enlazadas en todo proceso iOS.
+  /// Resolves the iOS sandbox directory through Foundation's NSHomeDirectory via
+  /// dart:ffi. Recent runtimes may omit the HOME environment variable. Using the
+  /// platform API keeps the cache in Documents and avoids an extra plugin.
   static String? _nsHomeDirectoryFfi() {
     try {
       final process = DynamicLibrary.process();
@@ -56,8 +48,8 @@ final class FileOrderCache implements OrderCache {
           .lookupFunction<Pointer Function(Pointer), Pointer Function(Pointer)>(
             'sel_registerName',
           );
-      // objc_msgSend es variadica; en arm64/x86_64 se invoca correctamente a
-      // través del puntero a función con la signatura exacta de esta llamada.
+      // Call objc_msgSend through a pointer with the exact signature required on
+      // arm64 and x86_64.
       final objcMsgSend = process
           .lookupFunction<
             Pointer Function(Pointer, Pointer),
@@ -72,7 +64,7 @@ final class FileOrderCache implements OrderCache {
             'free',
           );
 
-      // selector "UTF8String" como cstring en memoria nativa
+      // Allocate the UTF8String selector as a native C string.
       final name = malloc(11);
       final nameBytes = name.cast<Uint8>().asTypedList(11);
       nameBytes.setAll(0, 'UTF8String'.codeUnits);
@@ -84,7 +76,7 @@ final class FileOrderCache implements OrderCache {
       if (home.address == 0) {
         return null;
       }
-      final cstr = objcMsgSend(home, sel); // const char* UTF8, sin copia
+      final cstr = objcMsgSend(home, sel); // const char* UTF8, without copying
       if (cstr.address == 0) {
         return null;
       }
@@ -122,8 +114,8 @@ final class FileOrderCache implements OrderCache {
       return '${_iosSandboxHome()}/Documents/order_cache.json';
     }
     if (Platform.isAndroid) {
-      // En Android el nombre de proceso (/proc/self/cmdline) es el package
-      // name; el files dir privado cuelga de él.
+      // On Android, /proc/self/cmdline contains the package name used to locate the
+      // private files directory.
       final cmdline = await File('/proc/self/cmdline').readAsString();
       final pkg = cmdline.split('\x00').first.trim();
       return '/data/data/$pkg/files/order_cache.json';
@@ -147,8 +139,8 @@ final class FileOrderCache implements OrderCache {
       (await _file).writeAsString(json, flush: true);
 }
 
-/// GET /order del endpoint configurado explícitamente (integración optativa,
-/// ver example/order/README.md y example/order/server/).
+/// Fetches GET /order from the optional endpoint. See example/order/README.md and
+/// example/order/server/.
 Future<String> fetchOrder() async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
   try {
@@ -167,12 +159,11 @@ void main() {
   runApp(const OrderApp());
 }
 
-/// App de demostración: preparación offline de un pedido de librería.
-/// TODOS los datos son ficticios y de ejemplo.
+/// Offline book order demo using fictional order data.
 class OrderApp extends StatefulWidget {
   const OrderApp({super.key, this.cache});
 
-  /// Caché inyectable en tests; en la app real es [FileOrderCache].
+  /// Injectable cache for tests. The app uses [FileOrderCache].
   final OrderCache? cache;
 
   @override
@@ -190,12 +181,11 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
   String? error;
   bool refreshing = false;
 
-  /// La UI queda protegida hasta completar restore/semilla: tocar enseguida
-  /// no puede operar sobre el pedido v0 ni saltar el guarda de restauración.
+  /// Wait for restoration and initial seeding before accepting input.
   bool ready = false;
 
-  /// Aviso visible y recuperable cuando el almacenamiento local falla: la
-  /// demo sigue usable en memoria en vez de quedarse cargando.
+  /// Show a recoverable warning when local storage fails so the demo remains usable
+  /// in memory.
   String? storageWarning;
 
   @override
@@ -203,15 +193,9 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(() async {
-      // Modo autónomo (sin endpoint configurado): en la primera ejecución —
-      // sin caché previa — siembra el pedido de muestra versionado, progreso
-      // 2/6 visible desde el arranque, por la misma ruta de sincronización y
-      // controlador. Con caché existente no siembra: se conserva el último
-      // pedido conocido y la acción de muestra sigue funcionando porque su
-      // versión se deriva de la restaurada. En modo HTTP explícito no hay
-      // siembra ni muestra: la semántica es la original del servidor.
-      // Un fallo de almacenamiento NO puede bloquear el arranque: la demo
-      // sigue usable en memoria y el aviso queda visible en pantalla.
+      // On the first offline launch, seed the order at 2/6 through the usual
+      // synchronization and controller path. Preserve any restored order and keep
+      // the sample update available.
       try {
         final firstRun = await cache.read() == null;
         await preparation.restore();
@@ -233,8 +217,7 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
     preparation.addListener(_onChange);
   }
 
-  /// Al reanudar la app se recarga el pedido — solo con la integración HTTP
-  /// explícitamente configurada; la demo autónoma no necesita red.
+  /// Refresh on resume only when the build configures an HTTP endpoint.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && serverConfigured) {
@@ -253,7 +236,8 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
       switch (result) {
         case OrderSyncResult.applied:
         case OrderSyncResult.upToDate:
-          // sincronización correcta (con o sin cambios): limpia avisos de red
+          // Clear the network warning after a successful sync, including an
+          // unchanged response.
           if (error != null && error!.contains('servidor')) {
             error = null;
           }
@@ -282,7 +266,7 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
   void _run(Future<void> Function() op) {
     setState(() => error = null);
     op().catchError((Object e) {
-      // la operación puede completar con la pantalla ya cerrada
+      // The screen may close before the operation finishes.
       if (!mounted) {
         return;
       }

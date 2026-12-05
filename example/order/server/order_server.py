@@ -1,29 +1,20 @@
 #!/usr/bin/env python3
-"""Servidor local de ejemplo para el pedido de librería (DATOS DE EJEMPLO).
+"""Optional development server for the book order demo. All order data is fictional.
 
-Control externo para QA/desarrollo del ejemplo `order` de flutter_native_widgets.
+GET /order returns the version and order lines. POST /order accepts a JSON
+object with a lines array, replaces the lines, increments the version, and
+returns the new order. Missing IDs are generated. Each quantity is an integer
+from 1 to 99. An optional prepared count from 0 to quantity sets the remote
+progress for that line. GET /version returns the version alone. GET /state
+is an alias for GET /order.
 
-Endpoints:
-  GET  /order   -> 200 {"version": N, "lines": [{"id","title","quantity"}...]}
-  POST /order   -> reemplaza las líneas; body JSON {"lines": [...]} (los ids
-                   ausentes se generan; quantity entero 1..99; "prepared"
-                   opcional entero 0..quantity — progreso remoto autoritativo
-                   para esa línea, ver example/order/README.md). Incrementa la
-                   versión y responde el nuevo estado completo.
-  GET  /version -> 200 {"version": N} (sondeo ligero)
-  GET  /state   -> igual que /order (alias explícito de evidencia)
+The server stores order_state.json beside this script. To edit the file by
+hand, stop the server first and restart it afterward.
 
-Estado persistente en el archivo `order_state.json` junto a este script:
-también puede editarse a mano con el servidor parado y reiniciar.
-
-Acceso desde un teléfono físico en la misma LAN (solo desarrollo): arranca
-con host 0.0.0.0 y usa la IP del Mac en el dispositivo:
-  python3 order_server.py 8737 0.0.0.0
-(0.0.0.0 expone el servidor a toda la red local; no usar fuera de una LAN de
-confianza, es un servidor de demostración sin autenticación.)
-
-Uso:  python3 example/order/server/order_server.py [puerto] [host]
-      por defecto puerto 8737 y host 127.0.0.1 (solo esta máquina)
+Usage: python3 example/order/server/order_server.py [port] [host]
+Defaults to port 8737 on 127.0.0.1. For a physical phone on a trusted LAN,
+run python3 order_server.py 8737 0.0.0.0 and use the Mac's LAN address on the
+phone. Binding to 0.0.0.0 exposes this unauthenticated demo to the local network.
 """
 import json
 import sys
@@ -88,7 +79,8 @@ class Handler(BaseHTTPRequestHandler):
                 line.setdefault("id", "l%d" % (i + 1))
                 assert line.get("title"), "title requerido"
                 if "prepared" in line:
-                    # progreso remoto opcional: entero dentro de [0, quantity]
+                    # Optional remote progress must be an integer from zero through
+                    # quantity.
                     assert 0 <= int(line["prepared"]) <= line["quantity"], \
                         "prepared entero 0..quantity"
                     line["prepared"] = int(line["prepared"])

@@ -74,11 +74,10 @@ class CounterHostApi {
   final String pigeonVar_messageChannelSuffix;
 
 
-  /// Persiste [value] para el widget [id] en el almacenamiento nativo
-  /// compartido y después solicita el refresco del widget.
+  /// Persists [value] for widget [id] in shared native storage and requests a
+  /// refresh.
   ///
-  /// Rechaza con error si el valor no puede persistirse o el almacenamiento
-  /// compartido no está disponible.
+  /// Reports an error if shared storage is unavailable or the write fails.
   Future<void> update(String id, int value) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.update$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -96,8 +95,7 @@ class CounterHostApi {
     ;
   }
 
-  /// Devuelve el valor persistido para [id], o null cuando el almacén
-  /// nativo todavía no lo contiene.
+  /// Returns the stored value for [id], or null if no value has been written.
   Future<int?> read(String id) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.read$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

@@ -1,146 +1,106 @@
-# Integrar flutter_native_widgets en tu app (0.1.0)
+# Add Flutter Native Widgets to your app
 
-Recorrido verificado desde la raíz de una app Flutter independiente, tal como
-la recorrería un desarrollador externo. Mientras el paquete esté inédito se
-consume como dependencia local; cuando se publique bastará cambiar la
-dependencia a la versión hospedada — los comandos son idénticos.
+This walkthrough was verified on December 5, 2026 with a separate app created by `flutter create`. The Android debug APK built successfully, and the iOS Simulator build included the WidgetKit extension.
 
-Todo el recorrido de abajo se verificó el 2026-12-05 en una app creada con
-`flutter create` sin modificar nada más: la APK Android compila y la app iOS
-de simulador compila con la extensión WidgetKit embebida.
+## 1. Add the dependency
 
-## 1. Dependencia
+For a local checkout, set the path in your app’s `pubspec.yaml`. Once the package is published, you can use the hosted version with the same CLI commands.
 
 ```yaml
-# pubspec.yaml de tu app
 dependencies:
   flutter_native_widgets:
-    path: /ruta/a/flutter_native_widgets   # mientras esté inédito
+    path: /path/to/flutter_native_widgets
 ```
 
-```bash
-flutter pub get
-```
+Run `flutter pub get` from the app root.
 
-## 2. Tu definición de widget
+## 2. Define a widget
 
-Crea un archivo Dart en `lib/`, por ejemplo `lib/steps_widget_definition.dart`:
+Create `lib/steps_widget_definition.dart`.
 
 ```dart
 import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
 
 const stepsWidget = CounterWidgetDefinition(
-  id: 'com.example.miapp.steps',
+  id: 'com.example.myapp.steps',
   initialValue: 0,
   type: CounterValueType.integer,
   min: 0,
   max: 20000,
-  title: 'Pasos de hoy',
-  displayTemplate: '{value} pasos',   // opcional; sin él se muestra el número
+  title: 'Steps today',
+  displayTemplate: '{value} steps',
 );
 ```
 
-## 3. Validar y generar con la CLI del paquete
+Omit `displayTemplate` to display the number by itself.
 
-La CLI se ejecuta como ejecutable del paquete — sin build_runner:
+## 3. Analyze and generate
+
+Run the package executable from the app root. Replace the sample identifiers with the iOS App Group shared by your app and extension and the `applicationId` of your Android app.
 
 ```bash
-# validar (diagnósticos FNW000–FNW008 con archivo:línea:columna)
 dart run flutter_native_widgets:fnw analyze lib/steps_widget_definition.dart
-
-# generar IR + controlador tipado + fuentes nativas
 dart run flutter_native_widgets:fnw generate lib/steps_widget_definition.dart \
-  --app-group group.com.example.miapp \
-  --android-package com.example.miapp
+  --app-group group.com.example.myapp \
+  --android-package com.example.myapp
 ```
 
-- `--android-package` debe ser el `applicationId` de tu app: las fuentes
-  Kotlin se generan bajo ese paquete. `--app-group` es el App Group de iOS
-  que compartirán la app y la extensión. La CLI muestra la configuración
-  efectiva y avisa si usas los valores por defecto.
-- Salida en `lib/generated/`: `<base>.ir.json`, `<base>_controller.dart` y
-  `native/{android,ios}/` con las fuentes y guías `INTEGRATION.md` por
-  plataforma. La generación es determinista: misma entrada, mismos bytes.
+The CLI prints the effective configuration and warns when you use the defaults. It writes `steps.ir.json` and `steps_controller.dart` in `lib/generated/`. Each platform directory under `lib/generated/native/` contains native sources and an `INTEGRATION.md` guide. The same definition and configuration produce identical files.
 
-## 4. Usar el controlador generado
+## 4. Update the widget from Flutter
+
+Import the generated controller and call it from an asynchronous function.
 
 ```dart
 import 'generated/steps_controller.dart';
 
-await const StepsWidgetController().increment(500);  // persiste y refresca el widget
-await const StepsWidgetController().update(4200);
-final actual = await const StepsWidgetController().read();
+Future<int?> updateSteps() async {
+  const controller = StepsWidgetController();
+  await controller.increment(500);
+  await controller.update(4200);
+  return controller.read();
+}
 ```
 
-`update`/`increment` persisten en el almacenamiento nativo compartido y
-solicitan el refresco del widget; valores fuera de `min..max` lanzan
-`RangeError` antes de tocar plataforma.
+Both writes persist the value in shared native storage before requesting a widget refresh. A value outside the configured range raises a `RangeError` before reaching the platform.
 
-## 5. Conexión nativa Android
+## 5. Register the Android widget
 
-Verificado con la plantilla actual de `flutter create`:
+Copy the generated Kotlin sources and resources into the app module.
 
 ```bash
 cp -r lib/generated/native/android/app/src/main/kotlin/* android/app/src/main/kotlin/
 cp -r lib/generated/native/android/app/src/main/res/* android/app/src/main/res/
 ```
 
-1. Copia el contenido de `lib/generated/native/android/AndroidManifest.snippet.xml`
-   dentro del elemento `<application>` de `android/app/src/main/AndroidManifest.xml`.
-2. En `android/settings.gradle.kts`, bloque `plugins {}`, añade el Compose
-   Compiler con la MISMA versión que `org.jetbrains.kotlin.android`:
-   `id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false`
-3. En `android/app/build.gradle.kts`: añade `id("org.jetbrains.kotlin.plugin.compose")`
-   al bloque `plugins {}` y `implementation("androidx.glance:glance-appwidget:1.1.1")`
-   a `dependencies {}` (si la plantilla no trae bloque `dependencies {}`, créalo
-   al final del archivo). Sin el Compose Compiler el widget compila pero no
-   renderiza en runtime.
-4. Compila y verifica:
+1. Copy the contents of `AndroidManifest.snippet.xml` from the generated Android directory into the `<application>` element in `android/app/src/main/AndroidManifest.xml`.
+2. In the `plugins` block of `android/settings.gradle.kts`, declare `org.jetbrains.kotlin.plugin.compose` with the same version as `org.jetbrains.kotlin.android`. For example, if Kotlin is 2.4.20, use `id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false`.
+3. In `android/app/build.gradle.kts`, add `id("org.jetbrains.kotlin.plugin.compose")` to `plugins` and `implementation("androidx.glance:glance-appwidget:1.1.1")` to `dependencies`. Create the `dependencies` block if necessary. Glance needs the Compose compiler to render the widget at runtime.
+4. Run `flutter build apk --debug`. The APK is written to `build/app/outputs/flutter-apk/app-debug.apk`.
+
+## 6. Register the iOS extension
+
+For a standard Flutter app with a new extension, copy the generated folder and run the project's setup script. Substitute the path to your package checkout.
 
 ```bash
-flutter build apk --debug   # ✓ Built build/app/outputs/flutter-apk/app-debug.apk
+cp -r lib/generated/native/ios/StepsWidget ios/
+ruby /path/to/flutter_native_widgets/tool/ios_wire_widget_extension.rb \
+  ios StepsWidget group.com.example.myapp
 ```
 
-## 6. Conexión nativa iOS
+The script requires the `xcodeproj` and `plist` Ruby gems and can be run again. It adds the extension target to `Runner.xcodeproj`, sets `FlutterNativeWidgetsAppGroup` and `FlutterNativeWidgetsWidgetKind` in the app’s `Info.plist`, configures App Group entitlements for both targets, and places **Embed App Extensions** before **Thin Binary**.
 
-Estos comandos parten de una app creada con la plantilla estándar de Flutter
-y una extensión nueva. Si tu app ya usa una extensión del mismo nombre o
-archivos de permisos distintos por configuración de firma, sigue la guía
-manual generada y fusiona los recursos para conservar tus ajustes.
+For an existing custom extension or per-configuration signing entitlements, follow `lib/generated/native/ios/INTEGRATION.md` to merge resources and preserve your settings. Both targets must use the same App Group. Register the group in your Apple developer account for distribution.
 
-```bash
-cp -r lib/generated/native/ios/StepsWidget ios/     # tu extensión, nombre según widget
-ruby /ruta/a/flutter_native_widgets/tool/ios_wire_widget_extension.rb \
-  ios StepsWidget group.com.example.miapp
-```
-
-El script (idempotente, requiere las gemas `xcodeproj` y `plist`) crea el
-target de extensión en `Runner.xcodeproj`, inyecta `FlutterNativeWidgetsAppGroup`
-y `FlutterNativeWidgetsWidgetKind` en el `Info.plist` de la app, configura los
-entitlements de App Group en ambos targets y ordena la fase "Embed App
-Extensions" antes de "Thin Binary". También puedes crear el target a mano en
-Xcode siguiendo `lib/generated/native/ios/INTEGRATION.md`. Compila y verifica
-que la extensión queda embebida:
+Build the app and check for the embedded extension.
 
 ```bash
 flutter build ios --simulator --no-codesign
 ls build/ios/Debug-iphonesimulator/Runner.app/PlugIns/StepsWidget.appex
 ```
 
-## 7. Comprobación final
+## 7. Check the result
 
-- `flutter analyze` sin errores en tu app.
-- Widget en pantalla de inicio: añádelo desde el selector de widgets del
-  sistema; muestra la plantilla con el valor persistido aunque la app esté
-  cerrada, y se actualiza al cambiarlo desde la app con el controlador.
+Run `flutter analyze` in your app. Add the widget from the system widget picker, update the value from Flutter, and check the home screen after the system refreshes it. Close the app and verify that the widget still displays the stored value.
 
-## Notas
-
-- Los diagnósticos de `analyze` bloquean la generación cuando hay errores;
-  referencias `{campo}` desconocidas en la plantilla se reportan con
-  posición exacta (FNW001).
-- La CLI escribe los archivos generados en `lib/generated/`. La integración
-  nativa modifica los proyectos de Android y de Xcode.
-- En iOS el App Group debe existir con el mismo identificador en ambos
-  targets; en desarrollo sin codesign basta el montaje anterior — para
-  distribución, registra el grupo en el portal de desarrollador de Apple.
+Definition errors block generation. For example, an unknown field in `displayTemplate` produces `FNW001` at its source position. The CLI writes generated files next to the definition under `generated/`. Registering the widget also requires the Android and Xcode project changes above.

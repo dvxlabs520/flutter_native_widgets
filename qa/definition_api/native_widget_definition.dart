@@ -1,15 +1,12 @@
-/// Contrato de referencia para el hito 1 de `PLAN-0.1.0.md`.
-///
-/// QA lo usa como ejemplo válido e inválido compartido entre los equipos.
-/// El generador (hito 2) y la API de actualización definitiva son la fuente
-/// oficial; este archivo fija la forma mínima acordada: identificador, valor
-/// inicial, tipo, rango y llamada de actualización.
+/// Reference contract for milestone 1 of `PLAN-0.1.0.md`. QA uses it to specify the
+/// ID, initial value, type, range, and update call for valid and invalid fixtures.
+/// The package generator and runtime define the shipping API.
 library;
 
-/// Tipo de dato admitido por el contador en 0.1.0.
+/// Counter data type supported in 0.1.0.
 enum CounterValueType { integer }
 
-/// Definición tipada de un contador de pantalla de inicio.
+/// Typed definition of a home screen counter.
 class CounterDefinition {
   const CounterDefinition({
     required this.id,
@@ -19,26 +16,25 @@ class CounterDefinition {
     this.max = 99,
   });
 
-  /// Identificador único del widget. En iOS es la clave del App Group;
-  /// en Android, la clave del almacenamiento persistido por la app.
+  /// Unique widget identifier and native storage key on both platforms.
   final String id;
 
-  /// Valor que se muestra cuando el almacén nativo está vacío.
+  /// Value shown when native storage is empty.
   final int initialValue;
 
-  /// Tipo de dato del contador. En 0.1.0 solo se admite entero.
+  /// Counter data type. Version 0.1.0 supports integers.
   final CounterValueType type;
 
-  /// Límite inferior del rango del contador.
+  /// Inclusive lower bound.
   final int min;
 
-  /// Límite superior del rango del contador.
+  /// Inclusive upper bound.
   final int max;
 }
 
-/// Llamada de actualización que expone la app Flutter al puente nativo.
+/// Update operation exposed to the Flutter app by the native bridge.
 abstract class CounterUpdateApi {
-  /// Escribe [value] en el almacén nativo y solicita el refresco del widget
-  /// con identificador [id]. Rechaza valores fuera del tipo y rango acordado.
+  /// Persists [value] and requests a refresh for widget [id]. Rejects values outside
+  /// the agreed type or range.
   Future<void> update(String id, int value);
 }

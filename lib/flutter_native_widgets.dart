@@ -2,23 +2,21 @@ import 'flutter_native_widgets_platform_interface.dart';
 
 export 'flutter_native_widgets_definition.dart';
 
-/// API tipada del contrato 0.1.0 para contadores de pantalla de inicio.
+/// Typed API for home screen counters in version 0.1.0.
 ///
-/// Ver CONTRACT-0.1.0.md: el valor se persiste en el almacenamiento nativo
-/// compartido antes de solicitar el refresco del widget.
+/// The runtime writes to shared native storage before requesting a widget refresh.
+/// See CONTRACT-0.1.0.md.
 abstract final class CounterWidgets {
-  /// Persiste [value] para el widget [id] y solicita el refresco.
+  /// Persists [value] for widget [id] and requests a refresh.
   ///
-  /// Lanza [RangeError] si [value] queda fuera de [min]..[max] (por defecto
-  /// el rango acordado del contador del ejemplo: 0..99). Un valor de tipo
-  /// incorrecto llega al puente nativo ya tipado y lo rechaza el codec.
+  /// Throws [RangeError] outside the inclusive bounds [min] and [max], which default
+  /// to 0 and 99. The native codec rejects incorrectly typed values.
   static Future<void> update(String id, int value, {int min = 0, int max = 99}) async {
     RangeError.checkValueInInterval(value, min, max, 'value');
     return FlutterNativeWidgetsPlatform.instance.updateCounter(id, value);
   }
 
-  /// Devuelve el valor persistido para [id], o null si el almacén nativo
-  /// todavía no lo contiene.
+  /// Returns the stored value for [id], or null if the widget has no stored value.
   static Future<int?> read(String id) {
     return FlutterNativeWidgetsPlatform.instance.readCounter(id);
   }

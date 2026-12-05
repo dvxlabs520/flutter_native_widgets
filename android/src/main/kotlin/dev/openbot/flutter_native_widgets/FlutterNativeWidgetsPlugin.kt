@@ -61,11 +61,8 @@ class FlutterNativeWidgetsPlugin :
                 receiverName,
             )
         }
-        // Vía convergente: los receivers generados exponen applyUpdate estático,
-        // que escribe el estado Glance serializado por instancia. Sin ella,
-        // varias escrituras seguidas podían componer frames en desorden y el
-        // widget quedaba en un valor obsoleto. Si el receiver es antiguo y no
-        // la tiene, se recurre al broadcast de siempre.
+        // Generated receivers expose a static applyUpdate method that serializes
+        // Glance writes per instance. Fall back to a broadcast for older receivers.
         try {
             val apply = receiverClass.getMethod(
                 "applyUpdate",
@@ -76,7 +73,7 @@ class FlutterNativeWidgetsPlugin :
             apply.invoke(null, ctx, key, value)
             return
         } catch (e: NoSuchMethodException) {
-            // Receiver generado antes de la actualización convergente.
+            // This receiver predates applyUpdate.
         }
         val component = ComponentName(ctx, receiverClass)
         val ids = AppWidgetManager.getInstance(ctx).getAppWidgetIds(component)

@@ -12,11 +12,11 @@ analyzer:
     - example/android/**
     - example/ios/**
     - example/build/**
-    # Caso inválido intencional de QA: su diagnóstico undefined_getter es el
-    # resultado esperado; qa/run_definition_checks.sh lo analiza explícito.
+    # Intentional invalid QA fixture. qa/run_definition_checks.sh checks for
+    # undefined_getter explicitly.
     - qa/definitions/counter_invalid_missing_field.dart
-    # Plantillas del host temporal: usan imports relativos a propósito para
-    # ser agnósticas del nombre del paquete host; se analizan en el host.
+    # Temporary host templates use relative imports so they work with any host
+    # package name. Run analysis in the host.
     - example/test/**
     - example/integration_test/**
     - example/order/test/**

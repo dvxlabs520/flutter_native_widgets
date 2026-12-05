@@ -1,33 +1,33 @@
-# Flutter Native Widgets 0.1.0
+# Flutter Native Widgets 0.1.0 release plan
 
-**Objetivo de la entrega.** Desde una única definición Dart, generar un contador de pantalla de inicio para WidgetKit en iOS y Jetpack Glance en Android. Una app Flutter de ejemplo actualiza el contador mediante una API tipada. Cada widget puede leer el último valor desde almacenamiento nativo con la app cerrada.
+Generate a home screen counter for WidgetKit on iOS and Jetpack Glance on Android from one Dart definition. The Flutter example updates the counter through a typed API. Each widget reads the last value from native storage when the app is closed.
 
-**Estado.** Plan propuesto. La entrega tendrá un único paquete Flutter y un único `pubspec.yaml`, en la raíz del repositorio. La revisión inicial encontró dos manifiestos adicionales en `example/` y `qa/`.
+The proposed release uses one Flutter package and a single root `pubspec.yaml`. The initial review also found manifests under `example/` and `qa/`.
 
-## Hitos y reparto
+## Milestones
 
-| Hito | Responsable | Depende de | Entregable y criterio de cierre |
+| Milestone | Owner | Depends on | Acceptance criteria |
 |---|---|---|---|
-| 1. Acordar el contrato | Coordinación, con Flutter/Dart, Integración nativa y QA | — | Fijar el identificador, el valor inicial, el tipo y rango del contador, la llamada de actualización y los diagnósticos. Los tres equipos comparten un ejemplo válido y otro inválido con sus resultados esperados. |
-| 2. Generar el contador | Flutter/Dart | 1 | La definición Dart produce las fuentes de WidgetKit y Glance y la API de actualización para el ejemplo. Repetir la generación con la misma entrada produce los mismos archivos. Una definición inválida da un diagnóstico que identifica el campo y la causa. |
-| 3. Conectar almacenamiento y refresco | Integración nativa | 1 para empezar, 2 para integrar | En iOS, la app y la extensión WidgetKit comparten el valor mediante un App Group. En Android, el receptor Glance lee el valor persistido por la app. Cada plataforma guarda el valor antes de solicitar el refresco. Se compilan los dos destinos con las fuentes generadas. |
-| 4. Integrar la app de ejemplo | Flutter/Dart, con Integración nativa | 2 y 3 | Una acción en Flutter llama a la API tipada. El ejemplo documenta cómo generar, compilar, añadir el widget y repetir la prueba en cada plataforma. |
-| 5. Aceptar la versión | QA ejecuta, Coordinación revisa | 4 | QA registra el resultado por plataforma y vincula las evidencias a la revisión probada. Coordinación da el visto bueno cuando ambas plataformas pasan todos los casos. |
+| 1. Agree on the contract | Project lead, Flutter/Dart, native integration, and QA | — | Specify the ID, initial value, type, range, update call, and diagnostics. Share valid and invalid examples with expected results. |
+| 2. Generate the counter | Flutter/Dart | 1 | Generate WidgetKit and Glance sources and the update API. Identical inputs produce identical files. Invalid input identifies the field and the cause. |
+| 3. Connect storage and refresh | Native integration | 1 to start, 2 to integrate | Share the value through an iOS App Group and read the app’s stored value from the Android Glance receiver. Persist before requesting a refresh and build both targets with the generated sources. |
+| 4. Integrate the example app | Flutter/Dart and native integration | 2 and 3 | Call the typed API from a Flutter action. Document generation, builds, widget installation, and repeatable checks on each platform. |
+| 5. Accept the release | QA executes, project lead reviews | 4 | Record platform results and link evidence to the revision tested. Sign off when both platforms pass all cases. |
 
-Flutter/Dart mantiene la definición, el generador y sus plantillas. Integración nativa valida las plantillas en los proyectos anfitriones y mantiene el puente con el almacenamiento y el mecanismo de refresco. QA puede preparar los casos desde el hito 1.
+Flutter/Dart maintains the definition, generator, and templates. Native integration validates those templates in host projects and maintains the storage and refresh bridge. QA can prepare cases from milestone 1.
 
-En el hito 4, Flutter/Dart integrará el ejemplo bajo el manifiesto raíz y QA conservará ambos casos de prueba. Si para ejecutarlos hace falta un proyecto anfitrión con manifiesto propio, se preparará en un directorio temporal fuera del repositorio. En el hito 5, QA verificará que el árbol de entrega contiene solo el manifiesto raíz, que el ejemplo sigue siendo ejecutable y que ambos casos pasan con esa estructura.
+In milestone 4, integrate the example under the root manifest and retain both QA fixtures. Create any host that needs its own manifest in a temporary directory outside the repository. In milestone 5, verify that the release tree has one root manifest, that the example runs, and that both fixtures produce the expected results.
 
-**Entorno local comprobado.** Para el hito 3, `xcodebuild -version` responde con `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` y `/Users/dvx/Library/Android/sdk/platform-tools/adb version` responde desde el SDK de Android. La compilación y la ejecución en simulador o dispositivo siguen pendientes de verificación.
+At planning time, `xcodebuild -version` worked with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, and `adb version` worked from the Android SDK. Build and runtime verification were scheduled for later milestones.
 
-## Prueba de aceptación
+## Acceptance test
 
-Ejecutar la misma secuencia en iOS y Android. Se proponen 0, 1 y 2 para que cada transición sea visible.
+Run the same sequence on iOS and Android.
 
-1. Partir de la definición Dart del ejemplo, ejecutar el generador y compilar la app y el widget. Registrar el comando y la revisión probada.
-2. Con el almacenamiento del ejemplo vacío, añadir el widget a la pantalla de inicio. Debe mostrar **0**.
-3. Pulsar incrementar en Flutter y volver a la pantalla de inicio. Cuando el sistema refresque el widget, debe mostrar **1**. Repetir y verificar **2**. Registrar lo que muestra el widget, además del resultado de la llamada.
-4. Cerrar la app. Verificar por lectura nativa que el almacén contiene **2**. Pedir una nueva lectura desde el widget y comprobar que muestra **2** sin abrir Flutter. Esta lectura distingue la persistencia de una captura que el sistema conserve en pantalla.
-5. Ejecutar el generador con la entrada inválida acordada. Adjuntar el diagnóstico con el campo y la causa. Enviar además un valor de tipo incorrecto en una prueba del puente nativo y verificar que se rechaza y el valor guardado sigue siendo **2**.
+1. Generate from the example Dart definition and build the app and widget. Record the commands and revision.
+2. With the example’s storage empty, add the widget to the home screen. Expect **0**.
+3. Increment in Flutter and return to the home screen. Expect **1** after the system refreshes. Repeat and check for **2**. Record both the call result and the visible value.
+4. Close the app. Read native storage and verify **2**. Request a fresh widget read with Flutter closed and confirm that it displays **2**. This checks persistence independently of a cached home screen image.
+5. Run the generator with the agreed invalid input. Capture the diagnostic, including the field and cause. Send an incorrectly typed value in a native bridge test. Verify that the bridge rejects it and storage still contains **2**.
 
-QA adjuntará por plataforma el dispositivo o simulador, la versión del sistema, el resultado de cada paso, las capturas de las transiciones y la evidencia de la lectura nativa. Si falla un paso, lo devolverá al responsable del hito con el procedimiento para reproducirlo.
+For each platform, record the device or simulator, OS version, step results, screenshots of transitions, and evidence of the native read. Provide reproduction steps to the milestone owner for any failure.

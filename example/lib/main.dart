@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'generated/counter_controller.dart';
 
-/// Controlador tipado generado por `fnw` desde `counter_widget_definition.dart`
-/// (ver CONTRACT-0.1.0.md): fija id, rango y valor inicial del contador.
+/// Typed controller generated from `counter_widget_definition.dart`. It binds the
+/// counter ID, range, and initial value specified in CONTRACT-0.1.0.md.
 const counterController = CounterWidgetController();
 
 void main() {
@@ -29,8 +29,8 @@ class _MyAppState extends State<MyApp> {
     _restoreCounter();
   }
 
-  /// Lee el valor persistido en el almacén nativo compartido, para que la app
-  /// muestre lo último que el widget conoce aunque se haya cerrado.
+  /// Reads the last value from shared native storage so the app matches the widget
+  /// when reopened.
   Future<void> _restoreCounter() async {
     final stored = await counterController.read();
     if (!mounted) return;

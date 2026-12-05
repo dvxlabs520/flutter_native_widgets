@@ -21,9 +21,8 @@ let package = Package(
                 .product(name: "FlutterFramework", package: "FlutterFramework")
             ],
             resources: [
-                // El plugin usa UserDefaults (API de motivo requerido) para
-                // persistir el valor del widget en el App Group compartido
-                // con la extensión WidgetKit; el manifiesto lo declara.
+                // The privacy manifest declares UserDefaults access for the shared
+                // App Group.
                 .process("PrivacyInfo.xcprivacy"),
 
                 // If you have other resources that need to be bundled with your plugin, refer to

@@ -1,20 +1,14 @@
-/// Lógica de preparación offline del pedido de librería de demostración
-/// (DATOS DE EJEMPLO: contenido ficticio).
+/// Tracks offline progress for the fictional book order.
 ///
-/// - Detalle y progreso persisten en el almacén nativo del plugin y en una
-///   caché local del último pedido conocido: la app reabre con el detalle.
-/// - La demo es autónoma: no necesita red, servidor ni herramientas extra.
-///   [applySampleSeed] y [applySampleUpdate] aplican los datos de muestra
-///   versionados (2/6 inicial, 4/6 al pulsar la acción) por la misma ruta de
-///   sincronización/controlador que una respuesta del servidor.
-/// - [refresh] es la integración optativa con un servidor HTTP explícito;
-///   un fallo de red conserva íntegro el último estado válido.
-/// - Toda operación se serializa en cola: ni pulsaciones rápidas ni
-///   restauración pierden ni duplican unidades.
+/// The plugin store and cache retain progress and order details. [applySampleSeed]
+/// starts at 2/6 and [applySampleUpdate] moves to 4/6 through the same code used by
+/// [refresh] for the optional HTTP endpoint. A network failure preserves the last
+/// valid order. Operations are queued so rapid taps and restoration cannot lose or
+/// duplicate units.
 library;
 
 // ignore_for_file: prefer_initializing_formals
-// Los campos privados no pueden ser initializing formals con nombre público.
+// Private fields cannot use public named initializing formals.
 
 import 'dart:convert';
 
@@ -25,50 +19,49 @@ import 'order_model.dart';
 
 export 'order_model.dart';
 
-/// Almacén entero clave-valor (en la app: el puente del plugin).
+/// Integer key-value store backed by the plugin bridge in the example app.
 abstract interface class IntStore {
   Future<void> write(String key, int value);
   Future<int?> read(String key);
 }
 
-/// Caché local del último pedido conocido (en la app: archivo en documents).
+/// Local cache of the last known order, backed by a file in the app’s documents
+/// directory.
 abstract interface class OrderCache {
   Future<String?> read();
   Future<void> write(String json);
 }
 
-/// Fuente del pedido remoto (en la app: GET /order del servidor de ejemplo).
+/// Source of remote orders. The example app uses GET /order.
 typedef OrderFetcher = Future<String> Function();
 
-/// Resultado de un [OrderPreparation.refresh].
+/// Outcome of [OrderPreparation.refresh].
 enum OrderSyncResult {
-  /// Versión nueva aplicada (detalle/progreso/widget actualizados).
+  /// A newer version was applied to the order, progress, and widget.
   applied,
 
-  /// Respuesta válida pero sin nada que aplicar: la versión era igual o
-  /// anterior a la actual. NO es un error: la sincronización funcionó.
+  /// The response was valid but its version was the same or older. Synchronization
+  /// succeeded.
   upToDate,
 
-  /// El servidor respondió pero el contenido es inválido (json malformado o
-  /// total fuera del rango del widget): no se aplicó nada.
+  /// The response contained invalid JSON or a total outside the widget range. No
+  /// changes were applied.
   invalidResponse,
 
-  /// Sin conexión con el servidor (caído, red, timeout).
+  /// The server was unreachable or the request timed out.
   networkError,
 }
 
-/// Preparación offline del pedido por línea.
+/// Offline preparation progress for each order line.
 ///
-/// Semántica exacta:
-/// - [prepare] suma 1 a la línea; [StateError] si ya está completa.
-/// - [correct] resta 1; [StateError] si la línea está a 0.
-/// - [restore] recupera detalle y progreso tras cerrar la app; el agregado
-///   del widget se recalcula desde las líneas (fuente de verdad).
-/// - La sincronización aplicada (muestra o servidor) conserva lo preparado
-///   por id de línea recortando a la nueva cantidad, descarta líneas
-///   eliminadas y estrena las nuevas a 0; el `prepared` de una línea es
-///   autoritativo para ella. Ante fallo de red o respuesta inválida no toca
-///   nada.
+/// [prepare] adds one unit and [correct] subtracts one. Both throw [StateError] at
+/// the respective boundary. [restore] reloads the detail and computes the widget
+/// total from line counts.
+///
+/// Sync preserves progress for retained IDs up to the new quantity, drops removed
+/// lines, and starts new lines at zero unless the response supplies an explicit
+/// prepared count. Invalid responses and network failures preserve the last valid
+/// order.
 final class OrderPreparation extends ChangeNotifier {
   OrderPreparation({
     required OrderWidgetController widgetController,
@@ -93,9 +86,8 @@ final class OrderPreparation extends ChangeNotifier {
 
   bool _isDisposed = false;
 
-  /// Operaciones en cola pueden terminar después de que la UI desaparezca:
-  /// las escrituras de persistencia conviene que completen, pero notificar
-  /// a listeners ya desmontados rompería ChangeNotifier.
+  /// Queued writes can finish after the UI is disposed. Complete persistence without
+  /// notifying disposed listeners.
   @override
   void dispose() {
     _isDisposed = true;
@@ -124,14 +116,14 @@ final class OrderPreparation extends ChangeNotifier {
     return run;
   }
 
-  /// Restaura detalle (caché del último pedido) y progreso por línea.
+  /// Restores the last cached order and its per-line progress.
   Future<void> restore() => _enqueue(() async {
     final cached = await _cache.read();
     if (cached != null) {
       try {
         order = Order.fromJson(jsonDecode(cached) as Map<String, dynamic>);
       } catch (_) {
-        order = demoOrder; // caché corrupta: vuelta al juego de ejemplo
+        order = demoOrder; // Fall back to the sample order if the cache is corrupt.
       }
     }
     await _readProgress();
@@ -151,7 +143,7 @@ final class OrderPreparation extends ChangeNotifier {
     }
   }
 
-  /// Suma una unidad a la línea [index]. [StateError] si está completa.
+  /// Adds one unit to line [index]. Throws [StateError] if the line is complete.
   Future<void> prepare(int index) => _enqueue(() async {
     _checkRestored();
     final line = order.lines[index];
@@ -166,7 +158,7 @@ final class OrderPreparation extends ChangeNotifier {
     await _persistLine(line.id);
   });
 
-  /// Resta una unidad a la línea [index]. [StateError] si está a 0.
+  /// Subtracts one unit from line [index]. Throws [StateError] if its count is zero.
   Future<void> correct(int index) => _enqueue(() async {
     _checkRestored();
     final line = order.lines[index];
@@ -181,12 +173,9 @@ final class OrderPreparation extends ChangeNotifier {
     await _persistLine(line.id);
   });
 
-  /// Integración optativa: recarga el pedido desde el servidor configurado
-  /// explícitamente. Distingue sincronización
-  /// correcta sin cambios ([OrderSyncResult.upToDate]) de fallo de red
-  /// ([OrderSyncResult.networkError]) y respuesta inválida
-  /// ([OrderSyncResult.invalidResponse]); en los casos sin aplicar nada se
-  /// conserva íntegro el último estado válido.
+  /// Refreshes from the optional HTTP endpoint. [OrderSyncResult.upToDate] indicates
+  /// a successful check. [OrderSyncResult.networkError] and
+  /// [OrderSyncResult.invalidResponse] preserve the last valid state.
   Future<OrderSyncResult> refresh() async {
     final fetcher = _fetcher;
     if (fetcher == null) {
@@ -195,35 +184,25 @@ final class OrderPreparation extends ChangeNotifier {
     return _syncWith(fetcher);
   }
 
-  /// Aplica el pedido de muestra inicial (progreso remoto 2/6) por la misma
-  /// ruta de sincronización/controlador. La app lo usa en la primera
-  /// ejecución —sin caché previa— para arrancar la demo autónoma con progreso
-  /// visible; la versión se deriva de la restaurada, así que nunca retrocede
-  /// un pedido más nuevo.
+  /// Applies the initial 2/6 sample through the synchronization path on a fresh
+  /// offline launch. Uses the restored version to avoid rolling back newer orders.
   Future<OrderSyncResult> applySampleSeed() =>
       _syncWith(() async => sampleSeedJson(order.version + 1));
 
-  /// Acción de la demo autónoma: aplica la actualización de muestra
-  /// versionada (progreso remoto 4/6, mismo catálogo) exactamente por la
-  /// misma ruta de sincronización/controlador que una respuesta del
-  /// servidor — validación, guarda de versión, persistencia y widget — pero
-  /// sin red, servidor ni configuración alguna. La versión se deriva del
-  /// pedido actual (`version + 1`), de modo que también funciona sobre una
-  /// instalación anterior cuya caché traiga una versión remota alta, sin
-  /// desinstalar ni borrar datos. Es idempotente en contenido.
+  /// Applies the built-in 4/6 update through the same validation, version check,
+  /// persistence, and widget controller as a server response. Its version follows
+  /// the restored order, including orders saved by an earlier release.
   Future<OrderSyncResult> applySampleUpdate() =>
       _syncWith(() async => sampleUpdateJson(order.version + 1));
 
-  /// Ruta única de sincronización: descarga/datos → validación → guarda de
-  /// versión → aplicación atómica (agregado del widget antes que las líneas)
-  /// → caché. La usan tanto la integración HTTP optativa como las acciones
-  /// de muestra autónomas.
+  /// Shared synchronization path for sample and HTTP updates. Validate the order and
+  /// version, persist the total before its lines, and then update the cache.
   Future<OrderSyncResult> _syncWith(OrderFetcher fetcher) async {
     String body;
     try {
       body = await fetcher();
     } catch (_) {
-      return OrderSyncResult.networkError; // último estado válido intacto
+      return OrderSyncResult.networkError; // Keep the last valid state.
     }
     Order remote;
     try {
@@ -234,16 +213,13 @@ final class OrderPreparation extends ChangeNotifier {
     var outcome = OrderSyncResult.upToDate;
     await _enqueue(() async {
       _checkRestored();
-      // Respuestas antiguas o repetidas (versión no mayor) se ignoran: el
-      // último estado válido no se retrocede ni se pierde. La cola serializa
-      // las aplicaciones, así que dos respuestas concurrentes no se pisan.
+      // Ignore repeated and older responses. Queuing prevents concurrent updates
+      // from overwriting newer state.
       if (remote.version <= order.version) {
         return;
       }
-      // Resuelve el progreso por línea: si la respuesta trae `prepared` es
-      // autoritativo para esa línea (corrección o avance remoto, p. ej. pasar
-      // de 2/6 a 4/6 sin tocar la app); si no, conserva lo preparado local
-      // recortado a la nueva cantidad.
+      // An explicit prepared count overrides local progress. Otherwise keep local
+      // progress up to the new quantity.
       final next = <String, int>{};
       for (final line in remote.lines) {
         next[line.id] = (line.prepared ?? prepared[line.id] ?? 0).clamp(
@@ -254,8 +230,7 @@ final class OrderPreparation extends ChangeNotifier {
       final projected = next.values.fold(0, (a, b) => a + b);
       if (projected < OrderWidgetController.minValue ||
           projected > OrderWidgetController.maxValue) {
-        // total fuera del rango del widget: respuesta inválida, no se aplica
-        // nada y se conserva íntegro el último estado válido.
+        // Reject the entire response if its total exceeds the widget range.
         outcome = OrderSyncResult.invalidResponse;
         return;
       }
@@ -264,10 +239,8 @@ final class OrderPreparation extends ChangeNotifier {
       prepared
         ..clear()
         ..addAll(next);
-      // El agregado se persiste antes que las líneas: cada escritura al
-      // puente dispara una recarga del widget y el sistema las coalesce;
-      // con las líneas primero, un render a mitad de ráfaga muestra el
-      // total de la versión anterior (desfase observado en iOS).
+      // Persist the total first. Each bridge write requests a reload, so a render
+      // during a burst must already see the current version’s total.
       await _widget.update(total);
       for (final line in remote.lines) {
         await _store.write(_lineKey(line.id), next[line.id]!);

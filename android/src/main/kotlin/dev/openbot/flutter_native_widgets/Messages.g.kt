@@ -66,17 +66,13 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CounterHostApi {
   /**
-   * Persiste [value] para el widget [id] en el almacenamiento nativo
-   * compartido y después solicita el refresco del widget.
+   * Persists [value] for widget [id] in shared native storage and requests a
+   * refresh.
    *
-   * Rechaza con error si el valor no puede persistirse o el almacenamiento
-   * compartido no está disponible.
+   * Reports an error if shared storage is unavailable or the write fails.
    */
   suspend fun update(id: String, value: Long)
-  /**
-   * Devuelve el valor persistido para [id], o null cuando el almacén
-   * nativo todavía no lo contiene.
-   */
+  /** Returns the stored value for [id], or null if no value has been written. */
   fun read(id: String): Long?
 
   companion object {

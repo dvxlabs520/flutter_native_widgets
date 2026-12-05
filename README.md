@@ -1,111 +1,78 @@
 # flutter_native_widgets
 
-Declara widgets de pantalla de inicio para iOS (WidgetKit) y Android
-(Jetpack Glance) desde una única definición Dart. Un solo paquete, un solo
-`pubspec.yaml`:
+Generate native home screen counters for iOS (WidgetKit) and Android (Jetpack Glance) from one Dart definition. Flutter updates the counter through a typed controller. The widget can read the last saved value even when the app is closed.
 
-- **API de definición declarativa** (`flutter_native_widgets_definition.dart`,
-  Dart puro): en 0.1.0, `CounterWidgetDefinition`.
-- **CLI propia `fnw`**, sin build_runner:
-  - `analyze` valida referencias a campos, parámetros, literales y rangos
-    (diagnósticos FNW001–FNW008 con `archivo:línea:columna`);
-  - `generate` emite por cada definición el IR (`<base>.ir.json`, contrato de
-    los generadores nativos), el controlador Dart tipado
-    (`<base>_controller.dart`) y las fuentes nativas Swift/Kotlin bajo
-    `native/`. La generación es determinista: misma entrada, mismos bytes.
-- **Runtime** (`CounterWidgets`, vía pigeon `CounterHostApi`): persiste el
-  valor en el almacenamiento nativo compartido y solicita el refresco.
-  No requiere `home_widget`.
+## Try the offline book order demo
 
-Ver `CONTRACT-0.1.0.md` (contrato de generación y runtime) y `PLAN-0.1.0.md`
-(hitos y prueba de aceptación).
+The demo includes an order for six books. Install the demo APK, open the app once, and add the order widget from your phone’s widget picker. On a fresh installation, two books are ready. Tap the **4/6** sample update button in the app and return to the home screen. The same widget should now show **4/6**.
 
-## Probar el widget con un pedido de librería
-
-La demo incluye un pedido de seis libros y funciona sin conexión. Si tienes
-la APK de la demo, instálala, abre la app una vez y añade el widget del
-pedido a la pantalla de inicio. En una instalación nueva, el pedido empieza
-con dos libros preparados. Pulsa **Aplicar actualización de muestra (4/6)**
-en la app y vuelve a la pantalla de inicio para ver el cambio de **2/6 a 4/6**.
-
-Para ejecutar el ejemplo desde el código fuente, conecta tu dispositivo y
-ejecuta estos comandos desde la raíz con Flutter y las herramientas de
-compilación de la plataforma configuradas.
+To run the example from source, connect your device and run these commands from the repository root with Flutter and the platform build tools installed.
 
 ```bash
-pedido_host="$(mktemp -d)/fnw_order_host"
-tool/reproduce_host.sh --example=order "$pedido_host"
-cd "$pedido_host"
+order_host="$(mktemp -d)/fnw_order_host"
+tool/reproduce_host.sh --example=order "$order_host"
+cd "$order_host"
 flutter run
 ```
 
-En tu propia app, cuando Flutter reciba una actualización de tu API, pasa
-el nuevo total al controlador generado. El controlador guarda el valor en el
-dispositivo y solicita el refresco del widget. [Ejemplo del pedido](example/order/README.md)
+When your own app receives an order update, pass the new total to the generated controller. It saves the value on the device and requests a widget refresh. See the [book order example](example/order/README.md).
 
 ```dart
 await const OrderWidgetController().update(4);
 ```
 
-## Declarar y generar un widget
+## Define a counter in Dart
 
-En tu propia app, la CLI se usa como ejecutable del paquete — recorrido
-completo verificado paso a paso en [INTEGRATING.md](INTEGRATING.md):
-
-```bash
-# Validar una declaración (diagnósticos FNW000–FNW008 con línea y columna)
-dart run flutter_native_widgets:fnw analyze lib/counter_widget_definition.dart
-
-# Generar IR + controlador tipado + fuentes nativas en lib/generated/
-dart run flutter_native_widgets:fnw generate lib/counter_widget_definition.dart \
-  --app-group group.com.example.miapp --android-package com.example.miapp
-```
-
-En este repositorio, los comandos equivalentes de desarrollo usan
-`dart run bin/fnw.dart` sobre `example/lib/counter_widget_definition.dart`.
-
-Declaración mínima (ver `example/lib/counter_widget_definition.dart`):
+Version 0.1.0 supports an integer counter with an initial value, a range, a title, and an optional display template.
 
 ```dart
+import 'package:flutter_native_widgets/flutter_native_widgets_definition.dart';
+
 const counterWidget = CounterWidgetDefinition(
   id: 'flutter_native_widgets.counter',
   initialValue: 0,
   type: CounterValueType.integer,
   min: 0,
   max: 99,
-  title: 'Contador',
+  title: 'Counter',
 );
 ```
 
-La app Flutter usa el controlador generado (`update`, `increment`, `read`);
-ver `example/lib/main.dart`.
-
-## Ejemplo reproducible (host temporal fuera del repo)
+Run the package CLI from your Flutter app. Replace the App Group and Android application ID with your app’s identifiers.
 
 ```bash
-tool/reproduce_host.sh            # monta el host en un directorio temporal
-tool/reproduce_host.sh --build    # además compila el APK y el build iOS de simulador
+dart run flutter_native_widgets:fnw analyze lib/counter_widget_definition.dart
+dart run flutter_native_widgets:fnw generate lib/counter_widget_definition.dart \
+  --app-group group.com.example.myapp --android-package com.example.myapp
 ```
 
-Para compilar Android se necesita el Android SDK y un JDK 17 o posterior.
-En iOS, el montaje automático usa Xcode y las gemas de Ruby `xcodeproj` y
-`plist` para añadir la extensión WidgetKit al proyecto. El comando de
-compilación comprueba que la app incluya la extensión.
+- `analyze` checks field references, arguments, literals, and ranges. Diagnostics identify the source file, line, and column.
+- `generate` writes the intermediate representation (`<base>.ir.json`), a typed Dart controller (`<base>_controller.dart`), and Swift and Kotlin sources under `lib/generated/native/`. Identical inputs produce identical output. The CLI runs without `build_runner`.
+- The controller provides `update`, `increment`, and `read`. It uses `CounterWidgets` and the Pigeon `CounterHostApi` to persist the value in shared native storage and request a refresh. The package works independently of `home_widget`.
 
-El script crea una app Flutter temporal fuera del repositorio, copia las
-fuentes del ejemplo, ejecuta `fnw generate` dentro del host, copia las
-fuentes nativas generadas y verifica `pub get`, `dart analyze` y
-`flutter test` del host. La prueba E2E del widget en dispositivo/simulador
-sigue `qa/e2e/`.
+Follow the [integration guide](INTEGRATING.md) to add the package to your app and register the widget on each platform. When working in this repository, use `dart run bin/fnw.dart` with `example/lib/counter_widget_definition.dart`.
 
-## Estructura
+## Build the counter example
 
-| Ruta | Qué es |
+```bash
+tool/reproduce_host.sh           # Create, analyze, and test a temporary Flutter host.
+tool/reproduce_host.sh --build   # Also build for Android and the iOS Simulator where available.
+```
+
+Android builds require the Android SDK and JDK 17 or later. The iOS setup uses Xcode and the `xcodeproj` and `plist` Ruby gems to add the WidgetKit extension. The build checks that the app embeds the extension.
+
+The script creates a temporary host outside the repository, copies the example, runs `fnw generate`, integrates the generated native sources, resolves dependencies, analyzes the app, and runs its tests. See the [QA guides](qa/README.md) for home screen checks.
+
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| `lib/` | API pública, definición DSL, IR, compilador, runtime pigeon |
-| `bin/fnw.dart` | CLI fnw |
-| `example/lib/` | declaración canónica, app de ejemplo y `generated/` |
-| `example/android`, `example/ios` | scaffold de referencia del wiring nativo |
-| `qa/` | casos de definición y guías E2E de QA |
-| `tool/reproduce_host.sh` | ejemplo reproducible con host temporal |
-| `contract/` | schema JSON del IR |
+| `lib/` | Public Dart API, widget definitions, compiler, intermediate representation, and Pigeon runtime |
+| `bin/fnw.dart` | Command-line interface |
+| `example/lib/` | Counter definition, example app, and generated files |
+| `example/android/` and `example/ios/` | Reference native host projects |
+| `qa/` | Definition checks and end-to-end test guides |
+| `tool/reproduce_host.sh` | Temporary host setup and build script |
+| `contract/` | JSON schema for the intermediate representation |
+
+See the [generation and runtime contract](CONTRACT-0.1.0.md) and the [0.1.0 release plan](PLAN-0.1.0.md).

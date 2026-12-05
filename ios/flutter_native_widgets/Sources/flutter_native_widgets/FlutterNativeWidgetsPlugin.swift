@@ -38,12 +38,9 @@ public class FlutterNativeWidgetsPlugin: NSObject, FlutterPlugin, CounterHostApi
         details: id
       )
     }
-    // Recarga inmediata en cada escritura: la llamada es un IPC barato al
-    // demonio de WidgetKit que sobrevive a que la app pase a fondo o muera
-    // (un temporizador en proceso no lo haría). La corrección de las ráfagas
-    // no depende de coalescing: el agregado del widget se persiste antes que
-    // las claves internas y el widget solo lee el agregado, así cualquier
-    // render, incluso el más temprano, ya muestra el valor correcto.
+    // Request the WidgetKit reload immediately after each write. The system can
+    // process it after the app is backgrounded or terminated. The widget only reads
+    // the total, which is stored before the internal line keys.
     if let widgetKind {
       WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
     }

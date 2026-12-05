@@ -19,5 +19,5 @@ example/ios/.symlinks/
 example/ios/Pods/
 android/local.properties
 
-# Estado local del servidor opcional de demostración
+# Local state for the optional demo server.
 /example/order/server/order_state.json

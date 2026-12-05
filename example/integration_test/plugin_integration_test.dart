@@ -27,8 +27,8 @@ void main() {
   testWidgets('update rejects a value outside the agreed range', (
     WidgetTester tester,
   ) async {
-    // Un valor fuera de 0..99 se rechaza en la capa tipada, sin tocar el
-    // almacén nativo; un tipo incorrecto lo rechaza el codec Pigeon.
+    // The typed API rejects out-of-range values before writing to storage. The
+    // Pigeon codec rejects incorrect types.
     await expectLater(controller.update(1000), throwsA(isA<RangeError>()));
     expect(await controller.read(), 2);
   });

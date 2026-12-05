@@ -1,9 +1,5 @@
-#
-# Podspec de distribución de flutter_native_widgets.
-# La versión, la descripción y la URL se derivan del pubspec del paquete:
-# una sola fuente de verdad, sin datos duplicados ni inventados.
-# Validar con `pod lib lint flutter_native_widgets.podspec` antes de publicar.
-#
+# Read the version, description, and repository URL from the root pubspec. Validate
+# the distribution metadata with pod lib lint flutter_native_widgets.podspec.
 require 'yaml'
 
 pubspec = YAML.load_file(File.join(__dir__, '..', 'pubspec.yaml'))
@@ -27,7 +23,7 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
   s.swift_version = '5.0'
 
-  # El plugin usa UserDefaults (API de motivo requerido) para persistir el
-  # valor del widget en el App Group compartido con la extensión WidgetKit.
+  # The plugin uses UserDefaults in the App Group shared with the WidgetKit
+  # extension.
   s.resource_bundles = {'flutter_native_widgets_privacy' => ['flutter_native_widgets/Sources/flutter_native_widgets/PrivacyInfo.xcprivacy']}
 end

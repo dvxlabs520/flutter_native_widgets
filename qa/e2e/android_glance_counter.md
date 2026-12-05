@@ -1,47 +1,36 @@
-# Prueba E2E — contador en Jetpack Glance (Android)
+# Android acceptance test for the Glance counter
 
-Caso QA de Flutter Native Widgets 0.1.0 (hito 5 de `PLAN-0.1.0.md`). Misma secuencia que iOS; ver `ios_widgetkit_counter.md`.
+Use the same sequence as the [iOS test](ios_widgetkit_counter.md) for milestone 5 of the [release plan](../../PLAN-0.1.0.md).
 
-## Preparación
+## Setup
 
-- Máquina con Android SDK (o la máquina de Integración nativa); emulador o dispositivo con la versión que se registre.
-- App de ejemplo con el receptor Glance generado desde `qa/definitions/counter_valid.dart` (hitos 2/4).
-- Registrar el comando de generación/compilación y la revisión probada.
+Use the Android SDK and a physical test phone. Build the Flutter example with the generated Glance receiver for `qa/definitions/counter_valid.dart`. Record the generation and build commands, tested revision, device, and Android version. Replace `PACKAGE` and `FILE` below with the debug app’s package name and preferences filename.
 
-## Caso 1 — valor inicial
+## 1. Initial value and layout
 
-1. Vaciar el almacén de la app: `adb shell pm clear <paquete>`.
-2. Añadir el widget a la pantalla de inicio.
-3. Esperado: muestra **0** (`initialValue` de la definición).
-4. Capturar el widget en la pantalla de inicio, en el tamaño que el lanzador le da al añadirlo. Registrar dispositivo y tamaño en celdas. La cifra y la palabra «Contador» deben verse completas a tamaño normal, incluida la parte inferior de las letras.
-5. Repetir en el tamaño compacto admitido si difiere del inicial. Un recorte, texto superpuesto o una etiqueta ilegible deja abierta la aceptación visual, aunque el valor guardado sea correcto. Al verificar un arreglo, comparar capturas con el mismo lanzador y tamaño.
+1. On a test installation, clear app data with `adb shell pm clear PACKAGE`.
+2. Add the widget to the home screen. Expect **0**, the definition’s initial value.
+3. Capture it at the launcher’s initial size. Record the launcher and grid size. Check that the number and the counter label are readable at normal size, including the bottoms of letters.
+4. Repeat at the smallest supported size if it differs. Clipping, overlapping text, or an unreadable label fails the visual check. Compare fixes on the same launcher and at the same size.
 
-## Caso 2 — actualización 0 → 1 → 2
+## 2. Updates from 0 to 1 to 2
 
-1. Abrir la app Flutter y pulsar **incrementar**.
-2. Volver a la pantalla de inicio. Cuando Glance refresque, esperado: muestra **1**.
-3. Registrar el resultado de la llamada de actualización y lo que muestra el widget.
-4. Repetir la pulsación: esperado **2**.
-5. Evidencia: capturas de cada transición.
+Open Flutter, tap the increment control, and return to the home screen. Expect **1** after Glance refreshes. Repeat and expect **2**. Record the update call result and capture the widget at each transition.
 
-## Caso 3 — persistencia tras reiniciar la app
+## 3. Persistence
 
-1. Forzar el cierre de la app: `adb shell am force-stop <paquete>`.
-2. Leer de forma nativa el valor persistido (build de depuración, ejemplo con SharedPreferences; ajustar si el hito 3 usa DataStore):
-   `adb shell run-as <paquete> cat /data/data/<paquete>/shared_prefs/<archivo>.xml`
-   Esperado: **2**.
-3. Pedir una lectura nueva al widget sin abrir Flutter (refresco del widget). Esperado: muestra **2**. Esta lectura distingue la persistencia real de una captura que el sistema conserve en pantalla.
-4. Reiniciar la app Flutter. Volver a la pantalla de inicio: el widget sigue mostrando **2**.
-5. Opcional — reinicio del dispositivo: reiniciar emulador o dispositivo y repetir la lectura nativa y la del widget.
+1. Stop the app with `adb shell am force-stop PACKAGE`.
+2. Read the stored value from the debuggable app’s preferences with `adb shell run-as PACKAGE cat /data/data/PACKAGE/shared_prefs/FILE.xml`. Expect **2**.
+3. Request a fresh widget read while Flutter is closed. Expect **2** after the refresh.
+4. Reopen the app and return to the home screen. Verify that the widget still displays **2**.
+5. Optionally restart the phone and repeat the native and widget reads.
 
-## Caso 4 — diagnóstico de definición inválida
+## 4. Invalid definition
 
-Igual que el caso 4 de iOS, usando `qa/definitions/counter_invalid_missing_field.dart`. Esperado: diagnóstico que identifica `valorActual` y la causa.
+Run the generator with `qa/definitions/counter_invalid_missing_field.dart`. Capture the full diagnostic and verify that it identifies `valorActual` and explains the invalid reference.
 
-## Caso 5 — rechazo de tipo incorrecto en el puente nativo
+## 5. Incorrect native type
 
-Igual que el caso 5 de iOS: enviar un valor de texto a la API de actualización. Esperado: rechazo del valor y el almacén sigue conteniendo **2**.
+Send a string to the native update bridge. Verify that it rejects the value and native storage still contains **2**. Record both results.
 
-## Registro por plataforma
-
-Dispositivo o emulador, versión de Android, resultado de cada paso, capturas de las transiciones y evidencia de la lectura nativa. Si falla un paso, devolverlo al responsable del hito con el procedimiento para reproducirlo.
+Record each step’s outcome, the screenshots, and evidence of the native read. Include reproduction steps for failures.

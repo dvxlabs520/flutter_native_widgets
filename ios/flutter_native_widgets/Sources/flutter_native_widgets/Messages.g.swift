@@ -98,14 +98,12 @@ class MessagesPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CounterHostApi {
-  /// Persiste [value] para el widget [id] en el almacenamiento nativo
-  /// compartido y después solicita el refresco del widget.
+  /// Persists [value] for widget [id] in shared native storage and requests a
+  /// refresh.
   ///
-  /// Rechaza con error si el valor no puede persistirse o el almacenamiento
-  /// compartido no está disponible.
+  /// Reports an error if shared storage is unavailable or the write fails.
   func update(id: String, value: Int64) async throws
-  /// Devuelve el valor persistido para [id], o null cuando el almacén
-  /// nativo todavía no lo contiene.
+  /// Returns the stored value for [id], or null if no value has been written.
   func read(id: String) throws -> Int64?
 }
 
@@ -115,11 +113,10 @@ class CounterHostApiSetup {
   /// Sets up an instance of `CounterHostApi` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: CounterHostApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-    /// Persiste [value] para el widget [id] en el almacenamiento nativo
-    /// compartido y después solicita el refresco del widget.
+    /// Persists [value] for widget [id] in shared native storage and requests a
+    /// refresh.
     ///
-    /// Rechaza con error si el valor no puede persistirse o el almacenamiento
-    /// compartido no está disponible.
+    /// Reports an error if shared storage is unavailable or the write fails.
     let updateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.update\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       updateChannel.setMessageHandler { message, reply in
@@ -138,8 +135,7 @@ class CounterHostApiSetup {
     } else {
       updateChannel.setMessageHandler(nil)
     }
-    /// Devuelve el valor persistido para [id], o null cuando el almacén
-    /// nativo todavía no lo contiene.
+    /// Returns the stored value for [id], or null if no value has been written.
     let readChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.read\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       readChannel.setMessageHandler { message, reply in

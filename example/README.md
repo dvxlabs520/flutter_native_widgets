@@ -1,31 +1,25 @@
-# Ejemplos de Flutter Native Widgets
+# Flutter Native Widgets examples
 
-Para probar el widget con datos incluidos en la app, abre el
-[ejemplo de preparación de un pedido de librería](order/README.md).
+To try a widget with data included in the app, start with the [offline book order demo](order/README.md).
 
-## Contador
+## Counter example
 
-Contenido del ejemplo de Flutter Native Widgets. Tras la consolidación de
-manifiestos este directorio ya no es un paquete propio: sus fuentes son
-plantillas que `tool/reproduce_host.sh` copia a un host Flutter temporal
-fuera del repositorio, donde se analizan, compilan y prueban.
+The example uses the package’s root manifest. The host script copies these files into a temporary Flutter app outside the repository to analyze, build, and test them.
 
-| Ruta | Qué es |
+| Path | Contents |
 |---|---|
-| `lib/counter_widget_definition.dart` | declaración canónica del contador |
-| `lib/main.dart` | app Flutter que usa el controlador tipado generado |
-| `lib/generated/` | salida de `fnw generate` (IR + controlador) |
-| `test/widget_test.dart` | prueba de widgets (plantilla, imports relativos a propósito) |
-| `integration_test/` | prueba de integración del puente nativo (plantilla) |
-| `android/`, `ios/` | scaffold de referencia del wiring nativo (Glance/WidgetKit) |
+| `lib/counter_widget_definition.dart` | Counter definition |
+| `lib/main.dart` | Example app that uses the generated typed controller |
+| `lib/generated/` | Intermediate representation, controller, and native output from `fnw generate` |
+| `test/widget_test.dart` | Widget test template with relative imports for reuse in the host |
+| `integration_test/` | Native bridge integration test template |
+| `android/` and `ios/` | Reference Glance and WidgetKit projects |
 
-## Ejecutar
+Run from the repository root.
 
 ```bash
-# desde la raíz del repo
-tool/reproduce_host.sh            # host temporal verificado con analyze+test
-tool/reproduce_host.sh --build    # además intenta compilar el APK
+tool/reproduce_host.sh           # Create, analyze, and test the temporary host.
+tool/reproduce_host.sh --build   # Also build with the available platform tools.
 ```
 
-La prueba E2E del widget (valor inicial, 0→1→2, persistencia) sigue
-`qa/e2e/` en una máquina con las toolchains de iOS/Android.
+Follow the [QA guides](../qa/README.md) to check the initial value, the transitions from 0 to 1 to 2, and persistence after closing the app.

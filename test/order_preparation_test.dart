@@ -1,6 +1,5 @@
 // ignore_for_file: avoid_relative_lib_imports
-// Las fuentes del ejemplo no son parte del paquete publicado; el test las
-// ejercita en su ubicación real del repo.
+// Exercise the example sources at their location in the repository.
 import 'package:flutter_native_widgets/flutter_native_widgets_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -88,7 +87,7 @@ void main() {
 
   test('exceso rechazado con StateError sin persistir nada', () async {
     await preparation.restore();
-    await preparation.prepare(1); // línea l2: máximo 1
+    await preparation.prepare(1); // Line l2 allows one unit.
     final writesBefore = bridge.updates.length;
     await expectLater(preparation.prepare(1), throwsStateError);
     expect(preparation.preparedAt(1), 1);
@@ -146,7 +145,7 @@ void main() {
   test('restauración recalcula agregado divergente desde las líneas', () async {
     bridge.values['flutter_native_widgets.order.line.l1'] = 2;
     bridge.values['flutter_native_widgets.order.line.l3'] = 3;
-    bridge.values['flutter_native_widgets.order'] = 1; // divergente
+    bridge.values['flutter_native_widgets.order'] = 1; // Deliberately differs from the line total.
     await preparation.restore();
     expect(preparation.total, 5);
     expect(bridge.values['flutter_native_widgets.order'], 5);
@@ -170,17 +169,17 @@ void main() {
         await preparation.restore();
         await preparation.prepare(0);
         await preparation.prepare(0);
-        await preparation.prepare(2); // l3 desaparecerá
+        await preparation.prepare(2); // The next order removes l3.
         final ok = await preparation.refresh();
         expect(ok, OrderSyncResult.applied);
         expect(preparation.order.version, 2);
         expect(preparation.order.lines.map((l) => l.id), ['l1', 'l9']);
-        expect(preparation.preparedAt(0), 2); // conservado
-        expect(preparation.preparedAt(1), 0); // nueva a 0
+        expect(preparation.preparedAt(0), 2); // Existing progress is retained.
+        expect(preparation.preparedAt(1), 0); // New line starts at zero.
         expect(preparation.prepared.containsKey('l3'), isFalse);
         expect(preparation.totalUnits, 6);
         expect(bridge.values['flutter_native_widgets.order'], 2);
-        expect(cache.content, remote); // caché persistida
+        expect(cache.content, remote); // The remote order was cached.
       },
     );
 
@@ -208,7 +207,7 @@ void main() {
       await preparation.prepare(0);
       final ok = await preparation.refresh();
       expect(ok, OrderSyncResult.networkError);
-      expect(preparation.order.version, 0); // demo intacto
+      expect(preparation.order.version, 0); // Sample order is unchanged.
       expect(preparation.preparedAt(0), 1);
       expect(preparation.total, 1);
       expect(bridge.values['flutter_native_widgets.order'], 1);
@@ -253,11 +252,11 @@ void main() {
         await preparation.restore();
         await preparation.refresh();
         expect(preparation.order.version, 2);
-        // la misma respuesta otra vez: no aplica
+        // Ignore the repeated response.
         responses.add(remote);
         expect(await preparation.refresh(), OrderSyncResult.upToDate);
         expect(preparation.order.version, 2);
-        // una versión anterior tampoco retrocede
+        // An older version cannot roll progress back.
         responses.add(
           '{"version": 1, "lines": [{"id": "l0", "title": "viejo", "quantity": 9}]}',
         );
@@ -286,8 +285,8 @@ void main() {
     });
 
     test('progreso remoto preparado se adopta y actualiza el controlador sin edición local', () async {
-      // mismo juego de líneas que el demo, pero el servidor avanza el
-      // progreso: l1 2/2 y l3 2/3 -> total 4/6 sin tocar prepare()
+      // The server advances two lines to 2/2 and 2/3 for a total of 4/6 without
+      // calling prepare().
       const advanced =
           '{"version": 2, "lines": ['
           '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 2},'
@@ -299,14 +298,14 @@ void main() {
       expect(
         bridge.values['flutter_native_widgets.order'],
         0,
-      ); // restore normaliza el agregado
+      ); // Restore recalculates the total.
       final ok = await preparation.refresh();
       expect(ok, OrderSyncResult.applied);
       expect(preparation.preparedAt(0), 2);
       expect(preparation.preparedAt(1), 0);
       expect(preparation.preparedAt(2), 2);
       expect(preparation.total, 4);
-      // el controlador público queda actualizado: el widget muestra 4/6
+      // The public controller exposes the widget total of 4/6.
       expect(bridge.values['flutter_native_widgets.order'], 4);
       expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
       expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
@@ -323,14 +322,15 @@ void main() {
       await preparation.prepare(1); // l2 local = 1
       await preparation.prepare(2); // l3 local = 1
       await preparation.refresh();
-      expect(preparation.preparedAt(0), 2); // remoto autoritativo
-      expect(preparation.preparedAt(1), 1); // local conservado
-      expect(preparation.preparedAt(2), 1); // local conservado
+      expect(preparation.preparedAt(0), 2); // Remote progress overrides local edits.
+      expect(preparation.preparedAt(1), 1); // Local progress is retained.
+      expect(preparation.preparedAt(2), 1); // Local progress is retained.
       expect(preparation.total, 4);
     });
 
     test('total remoto fuera de rango invalida la respuesta entera', () async {
-      // suma de prepared 7 > max 6 del widget: no se aplica nada
+      // The prepared count of seven exceeds the widget maximum of six. Reject the
+      // update.
       const over =
           '{"version": 2, "lines": ['
           '{"id": "l1", "title": "t", "quantity": 5, "prepared": 4},'
@@ -340,20 +340,19 @@ void main() {
       await preparation.prepare(0);
       final before = Map<String, int>.from(bridge.values);
       expect(await preparation.refresh(), OrderSyncResult.invalidResponse);
-      expect(preparation.order.version, 0); // estado intacto
+      expect(preparation.order.version, 0); // State is unchanged.
       expect(preparation.preparedAt(0), 1);
-      expect(bridge.values, before); // ni una escritura
+      expect(bridge.values, before); // No writes occurred.
     });
 
     test('criterio de cierre: POST cambia solo prepared de 2 a 4 con total 6 constante', () async {
-      // v2: pedido completo (2+1+3=6) con progreso remoto 1+0+1 = 2/6
+      // Version 2 has six ordered units and two prepared units.
       const v2 =
           '{"version": 2, "lines": ['
           '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 1},'
           '{"id": "l2", "title": "Cien años de soledad (ejemplo)", "quantity": 1, "prepared": 0},'
           '{"id": "l3", "title": "La sombra del viento (ejemplo)", "quantity": 3, "prepared": 1}]}';
-      // v3: mismas líneas y cantidades; SOLO cambian las unidades preparadas
-      // a 2+0+2 = 4/6
+      // Version 3 changes only prepared counts and raises the total to 4/6.
       const v3 =
           '{"version": 3, "lines": ['
           '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 2},'
@@ -367,14 +366,14 @@ void main() {
       );
       await preparation.restore();
 
-      // primer refresh: la app adopta 2/6 sin tocar prepare()
+      // The first refresh adopts 2/6 without a local prepare() call.
       expect(await preparation.refresh(), OrderSyncResult.applied);
       expect(preparation.total, 2);
       expect(preparation.totalUnits, 6);
       expect(bridge.values['flutter_native_widgets.order'], 2);
 
-      // segundo refresh (nueva versión): el controlador generado recibe 4,
-      // sin una sola preparación local en todo el flujo
+      // The next version sends four to the controller without preparing any items
+      // locally.
       expect(await preparation.refresh(), OrderSyncResult.applied);
       expect(preparation.total, 4);
       expect(preparation.preparedAt(0), 2);
@@ -383,15 +382,15 @@ void main() {
       expect(bridge.values['flutter_native_widgets.order'], 4);
       expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
       expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
-      // el controlador generado lee exactamente lo que verá el widget
+      // Read the value through the same controller used by the widget.
       expect(await const OrderWidgetController().read(), 4);
     });
 
     test(
       '200 correcto sin cambios de versión es upToDate, no error de red',
       () async {
-        // el servidor responde 200 con la misma versión ya aplicada: la
-        // sincronización funcionó y no hay nada que aplicar — no es fallo.
+        // An HTTP 200 response with the current version is a successful check with
+        // no changes.
         const v2 =
             '{"version": 2, "lines": ['
             '{"id": "l1", "title": "t", "quantity": 2, "prepared": 1}]}';
@@ -404,7 +403,7 @@ void main() {
         await preparation.restore();
         expect(await preparation.refresh(), OrderSyncResult.applied);
         expect(preparation.order.version, 2);
-        // misma respuesta otra vez: servidor accesible, sin cambios
+        // The repeated response confirms that the server is reachable.
         expect(await preparation.refresh(), OrderSyncResult.upToDate);
         expect(preparation.total, 1);
         expect(bridge.values['flutter_native_widgets.order'], 1);
@@ -414,10 +413,8 @@ void main() {
     test(
       'regresión iOS: el agregado se persiste antes que las líneas',
       () async {
-        // cada escritura al puente dispara una recarga del widget y el
-        // sistema coalesce la ráfaga: si una línea se escribiera antes que
-        // el agregado, un render a mitad de operación mostraría el total de
-        // la versión anterior (desfase de una versión observado por QA).
+        // Each write requests a reload. If a line were written before the total, a
+        // render between writes could show the previous order version.
         const advanced =
             '{"version": 2, "lines": ['
             '{"id": "l1", "title": "t", "quantity": 2, "prepared": 2},'
@@ -436,12 +433,12 @@ void main() {
           expect(aggIndex, lessThan(firstLine));
         }
 
-        // refresco con progreso remoto: agregado 4 antes que las líneas
+        // Remote update writes the total of four before the lines.
         bridge.updates.clear();
         await preparation.refresh();
         expectAggregateFirst('flutter_native_widgets.order=4');
 
-        // prepare local: agregado 5 antes que la línea
+        // Local preparation writes the total of five before the line.
         bridge.updates.clear();
         await preparation.prepare(1);
         expectAggregateFirst('flutter_native_widgets.order=5');
@@ -453,7 +450,7 @@ void main() {
     test(
       'primera ejecución: la siembra deja 2/6 por la ruta de sincronización',
       () async {
-        // arranque de la app sin caché previa: restore + applySampleSeed
+        // Fresh launch with an empty cache restores state and applies the seed.
         await preparation.restore();
         final result = await preparation.applySampleSeed();
         expect(result, OrderSyncResult.applied);
@@ -462,7 +459,7 @@ void main() {
         expect(preparation.preparedAt(1), 0);
         expect(preparation.preparedAt(2), 1);
         expect(preparation.order.version, 1);
-        // el controlador generado queda actualizado: el widget muestra 2/6
+        // The generated controller exposes the widget total of 2/6.
         expect(await const OrderWidgetController().read(), 2);
       },
     );
@@ -479,11 +476,11 @@ void main() {
         expect(preparation.preparedAt(1), 0);
         expect(preparation.preparedAt(2), 2);
         expect(preparation.total, 4);
-        // el controlador generado lee exactamente lo que verá el widget: 4/6
+        // The generated controller reads the widget total of 4/6.
         expect(await const OrderWidgetController().read(), 4);
         expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
         expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
-        // persistió la versión aplicada en la caché
+        // The cache contains the applied version.
         expect(cache.content, contains('"version":2'));
       },
     );
@@ -491,9 +488,8 @@ void main() {
     test(
       'la acción funciona sobre una instalación con versión remota alta',
       () async {
-        // APK anterior del usuario: caché v50 con líneas ajenas al demo.
-        // Sin desinstalar ni borrar datos, la acción deriva v51 y converge
-        // al juego de muestra canónico.
+        // An older installation has a version 50 order with different lines.
+        // Applying the sample creates version 51 without clearing app data.
         cache.content =
             '{"version": 50, "lines": [{"id": "x9", "title": "ajeno", "quantity": 9}]}';
         await preparation.restore();
@@ -516,8 +512,8 @@ void main() {
         await preparation.prepare(1); // l2 0→1 local
         expect(preparation.total, 2);
         await preparation.applySampleUpdate();
-        expect(preparation.preparedAt(0), 2); // la muestra gana en su línea
-        expect(preparation.preparedAt(1), 0); // prepared explícito 0
+        expect(preparation.preparedAt(0), 2); // The sample replaces the local line count.
+        expect(preparation.preparedAt(1), 0); // The sample explicitly supplies zero.
         expect(preparation.preparedAt(2), 2);
         expect(preparation.total, 4);
       },
@@ -530,7 +526,7 @@ void main() {
         await preparation.applySampleSeed();
         await preparation.applySampleUpdate();
         expect(preparation.total, 4);
-        // “cierra” y “reabre”: nueva instancia sobre el mismo puente y caché
+        // Reopen with a new instance backed by the same bridge and cache.
         final reopened = build(bridge, cache);
         await reopened.restore();
         expect(reopened.order.version, 2);
@@ -545,11 +541,11 @@ void main() {
     test(
       'sin endpoint configurado no hay red y la demo funciona offline',
       () async {
-        // build() sin fetcher: refresh es networkError sin tocar nada y la
-        // acción de muestra no lo necesita.
+        // With no fetcher, refresh reports networkError and leaves state intact. The
+        // sample update works independently.
         await preparation.restore();
         expect(await preparation.refresh(), OrderSyncResult.networkError);
-        expect(preparation.total, 0); // intacto, sin escrituras espurias
+        expect(preparation.total, 0); // No unexpected writes.
         expect(await preparation.applySampleUpdate(), OrderSyncResult.applied);
         expect(preparation.total, 4);
       },
@@ -558,26 +554,23 @@ void main() {
     test(
       'la siembra nunca retrocede un pedido más nuevo restaurado',
       () async {
-        // reinstalación con caché: aunque main.dart no siembra en ese caso,
-        // la propia operación es inocua sobre una versión mayor
+        // Reseeding with an older version leaves the restored cache intact.
         cache.content =
             '{"version": 7, "lines": [{"id": "l1", "title": "t", "quantity": 2, "prepared": 2}]}';
         await preparation.restore();
-        // una siembra derivada sí aplica (v8) — la guarda de versión manda
+        // The version check accepts the derived seed at version 8.
         final result = await preparation.applySampleSeed();
         expect(result, OrderSyncResult.applied);
         expect(preparation.order.version, 8);
-        expect(preparation.total, 2); // contenido de siembra 2/6
+        expect(preparation.total, 2); // Initial sample has two of six ready.
       },
     );
 
     test(
       'fallo de caché al aplicar no corrompe el estado en memoria y el error propaga',
       () async {
-        // la escritura de caché es el último paso de la aplicación: si falla
-        // (Documents no escribible), el pedido queda íntegro en memoria y en
-        // el puente del widget, y el error propaga para mostrarse — no hay
-        // estado a medias silencioso.
+        // A cache write is the last step. If it fails, memory and the widget bridge
+        // retain the full order, and the error reaches the UI.
         cache.writeThrows = true;
         await preparation.restore();
         await expectLater(preparation.applySampleSeed(), throwsStateError);

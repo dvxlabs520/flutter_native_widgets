@@ -1,8 +1,6 @@
-// Smoke de la demo autónoma: instalación limpia sin red, acción de muestra
-// desde la UI y reapertura conservando el progreso. Nacido como reproducción
-// de QA (setState tras dispose, versión v0 al tocar enseguida); ver
-// example/order/README.md. La red está bloqueada: cualquier intento de
-// conexión hace fallar el test — la demo no necesita servidor.
+// Exercise a fresh offline install, the sample update button, and reopening the app.
+// Block network connections and check that early taps and disposal leave progress
+// consistent.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -22,8 +20,8 @@ class PuenteDePrueba extends FlutterNativeWidgetsPlatform {
   }
 }
 
-/// Reproduce la incidencia real de iOS: el directorio Documents no se puede
-/// escribir (antes: HOME ausente → 'null/Documents/...' PathNotFoundException).
+/// Reproduce an unwritable iOS Documents directory. An absent HOME previously
+/// produced a null/Documents path and a startup exception.
 class CacheRota implements OrderCache {
   @override
   Future<String?> read() async => null;
@@ -57,17 +55,17 @@ void main() {
       await IOOverrides.runZoned(
         () => HttpOverrides.runZoned(
           () async {
-            // arranque autónomo: siembra 2/6 sin red y persiste el agregado
+            // A fresh offline launch seeds 2/6 and persists the total.
             await tester.pumpWidget(const OrderApp());
             await espera('2/6 preparado');
             expect(puente.valores['flutter_native_widgets.order'], 2);
 
-            // acción de muestra desde la UI: 4/6 sin preparar manualmente
+            // The sample button moves to 4/6 without manual preparation.
             await tester.tap(find.byKey(const Key('sample-update')));
             await espera('4/6 preparado');
             expect(puente.valores['flutter_native_widgets.order'], 4);
 
-            // reapertura inmediata: conserva 4/6 y no rompe tras dispose
+            // Reopening immediately preserves 4/6 and handles disposal.
             await tester.pumpWidget(const SizedBox());
             await tester.pumpWidget(const OrderApp());
             await espera('4/6 preparado');
@@ -102,7 +100,7 @@ void main() {
       }
 
       await tester.pumpWidget(OrderApp(cache: CacheRota()));
-      // no se queda en el loader: la demo arranca en memoria con aviso visible
+      // Storage failure leaves the demo usable in memory with a visible warning.
       await espera('2/6 preparado');
       expect(
         find.text(
@@ -110,7 +108,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      // el progreso llega al puente del widget y la UI sigue operativa
+      // The widget bridge receives the total and the UI remains usable.
       expect(puente.valores['flutter_native_widgets.order'], 2);
       await tester.tap(find.byKey(const Key('sample-update')));
       await espera('4/6 preparado');

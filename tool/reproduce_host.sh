@@ -1,19 +1,14 @@
 #!/usr/bin/env bash
-# reproduce_host.sh — ejemplo reproducible de Flutter Native Widgets 0.1.0.
+# Create a temporary Flutter host outside the repository. Generate the intermediate
+# representation, typed controller, and native widget sources, then analyze and test
+# the host.
 #
-# Monta una app host Flutter temporal FUERA del repositorio, genera con la
-# CLI fnw el IR, el controlador Dart tipado y las fuentes nativas, y deja el
-# host listo para compilar y probar el contador de pantalla de inicio.
+# tool/reproduce_host.sh [--build] [--example=counter
+# --example=order] [host-directory]
 #
-# Uso:
-#   tool/reproduce_host.sh [--build] [directorio-host]
-#     --build   intenta `flutter build apk --debug` (Android SDK presente)
-#               e `flutter build ios` solo si hay Xcode completo.
-#     directorio-host  destino del host temporal (por defecto mktemp -d).
-#
-# Verificación en esta máquina: creación del host, generación determinista,
-# pub get, dart analyze y flutter test del host. La compilación y la prueba
-# E2E del widget siguen qa/e2e/ en una máquina con las toolchains.
+# The default host directory is a new temporary directory. With --build, build the
+# debug APK when the Android SDK is available and the simulator app when Xcode is
+# available. See qa/e2e/ for home screen tests.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,17 +43,17 @@ else
 fi
 HOST_DIR="${ARGS[0]:-$(mktemp -d)/$PROJECT}"
 
-echo "== Host temporal: $HOST_DIR"
-if [ -e "$HOST_DIR" ]; then echo "error: $HOST_DIR ya existe" >&2; exit 2; fi
+echo "== Temporary host: $HOST_DIR"
+if [ -e "$HOST_DIR" ]; then echo "error: $HOST_DIR already exists" >&2; exit 2; fi
 
 echo "== flutter create"
 flutter create --org dev.openbot.fnwexample --project-name "$PROJECT" \
   --platforms android,ios "$HOST_DIR" >/dev/null
 
-echo "== pubspec del host (dependencia path al plugin + material_ui)"
+echo "== Host pubspec (local plugin dependency and material_ui)"
 cat > "$HOST_DIR/pubspec.yaml" <<PUBSPEC
 name: $PROJECT
-description: Host temporal reproducible del contador flutter_native_widgets 0.1.0.
+description: Temporary host for the flutter_native_widgets 0.1.0 example.
 publish_to: none
 version: 0.1.0
 
@@ -84,43 +79,39 @@ flutter:
   uses-material-design: true
 PUBSPEC
 
-echo "== fuentes Dart del ejemplo (todos los .dart de raíz del ejemplo)"
-# Copia cualquier .dart de la raíz de lib del ejemplo —main, definición de
-# widget, modelo, lógica— sin lista mantenida: archivos nuevos del ejemplo
-# entran solos. generated/ es subdirectorio y no se copia aquí.
+echo "== Copy example Dart sources"
+# Copy top-level Dart files from the example. The generated subdirectory is populated
+# separately.
 for f in "$REPO_ROOT/$SRC_DIR/"*.dart; do
   cp "$f" "$HOST_DIR/lib/"
 done
 mkdir -p "$HOST_DIR/test" "$HOST_DIR/integration_test"
-# Elimina la plantilla de test que crea flutter create (referencia MyApp);
-# en el contador el cp la sobrescribe, en otros ejemplos debe quitarse.
+# Remove the default flutter create test, which expects MyApp. Each example supplies
+# its own test.
 rm -f "$HOST_DIR/test/widget_test.dart"
 cp "$REPO_ROOT/$TEST_SRC" "$HOST_DIR/test/$TEST_NAME"
 cp "$REPO_ROOT/$IT_SRC" "$HOST_DIR/integration_test/"
-# En el repo son plantillas con imports relativos (agnósticas del host); en el
-# host se reescriben a package-imports para un análisis sin infos.
+# Rewrite the templates’ relative imports to package imports inside the temporary
+# host.
 for f in "$HOST_DIR/test/"*.dart "$HOST_DIR/integration_test/"*.dart; do
   sed -i '' "s|import '../lib/|import 'package:$PROJECT/|g" "$f"
 done
 
-echo "== fnw generate (IR + controlador tipado + fuentes nativas)"
+echo "== fnw generate (IR, typed controller, and native sources)"
 (cd "$REPO_ROOT" && dart run bin/fnw.dart generate "$HOST_DIR/lib/$DEF_NAME" \
   --app-group "$APP_GROUP" --android-package "$ANDROID_PKG")
 
 NATIVE_DIR="$HOST_DIR/lib/generated/native"
 
-echo "== integrando fuentes nativas Android en el host"
+echo "== Integrate generated Android sources"
 cp -R "$NATIVE_DIR/android/app/src/main/kotlin/"* "$HOST_DIR/android/app/src/main/kotlin/"
 cp -R "$NATIVE_DIR/android/app/src/main/res/"* "$HOST_DIR/android/app/src/main/res/"
 dart "$REPO_ROOT/tool/host_patch.dart" android "$HOST_DIR"
 
 
-# Ejemplo de pedido: por defecto el host no abre ninguna excepción HTTP ni
-# IP de ejemplo —la app arranca con el pedido demo offline—. La integración
-# con servidor es opt-in con ORDER_SERVER_URL explícita: endpoint HTTPS solo
-# declara INTERNET (también para release); endpoint HTTP además genera un
-# network_security_config con cleartext acotado exclusivamente al host del
-# endpoint, sin localhost ni IPs de ejemplo.
+# The offline example needs no cleartext exception. For an explicit ORDER_SERVER_URL,
+# HTTPS requires INTERNET in release builds. HTTP also needs a network security
+# configuration scoped to the endpoint host.
 if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
   SERVER_HOST=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
   SCHEME=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^([A-Za-z]+)://.*|\1|')
@@ -129,8 +120,8 @@ if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
     mkdir -p "$HOST_DIR/android/app/src/main/res/xml"
     cat > "$HOST_DIR/android/app/src/main/res/xml/network_security_config.xml" <<NSC
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Desarrollo del ejemplo de pedido con ORDER_SERVER_URL HTTP: cleartext
-     acotado al host explícito del endpoint y a ningún otro destino. -->
+<!-- Development-only HTTP for the order example. Allow cleartext
+     only for the host explicitly configured in ORDER_SERVER_URL. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
@@ -142,26 +133,26 @@ NSC
   fi
 fi
 
-echo "== copiando fuentes nativas iOS al host"
+echo "== Copy generated iOS sources"
 EXT_NAME="$(ls "$NATIVE_DIR/ios" | grep -v -e '\.entitlements' -e 'INTEGRATION' | head -1)"
 mkdir -p "$HOST_DIR/ios/$EXT_NAME"
 cp "$NATIVE_DIR/ios/$EXT_NAME/"* "$HOST_DIR/ios/$EXT_NAME/"
 cp "$NATIVE_DIR/ios/App.entitlements" "$HOST_DIR/ios/App.entitlements"
 
-echo "== wiring del target Xcode (tool/ios_wire_widget_extension.rb)"
+echo "== Set up the Xcode target (tool/ios_wire_widget_extension.rb)"
 if ruby -e 'require "xcodeproj"; require "plist"' 2>/dev/null; then
   ruby "$REPO_ROOT/tool/ios_wire_widget_extension.rb" "$HOST_DIR/ios" "$EXT_NAME" "$APP_GROUP"
 else
-  echo "aviso: faltan las gemas xcodeproj/plist; el wiring del target queda"
-  echo "       para los pasos de generated/native/ios/INTEGRATION.md."
+  echo "Warning: xcodeproj or plist is missing. Complete the target setup"
+  echo "       using generated/native/ios/INTEGRATION.md."
 fi
 
-echo "== verificación del host: pub get, analyze, test"
+echo "== Check the host: pub get, analyze, test"
 (cd "$HOST_DIR" && flutter pub get >/dev/null && dart analyze && flutter test)
 
 if [ "$BUILD" = "1" ]; then
-  # /usr/bin/java de macOS es un stub sin JVM: si no hay JDK usable, recurre
-  # al openjdk de Homebrew (no enlazado en /Library/Java por falta de sudo).
+  # The macOS java stub may have no JVM. Fall back to Homebrew OpenJDK when no
+  # working JDK is available.
   if ! java -version >/dev/null 2>&1; then
     BREW_JDK="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
     if [ -z "${JAVA_HOME:-}" ] && [ -x "$BREW_JDK/bin/java" ]; then
@@ -169,8 +160,8 @@ if [ "$BUILD" = "1" ]; then
     fi
   fi
   if ! java -version >/dev/null 2>&1 && [ -z "${JAVA_HOME:-}" ]; then
-    echo "aviso: Gradle necesita un JDK 17+ (JAVA_HOME o java en PATH);"
-    echo "       sin él se omite la compilación del APK."
+    echo "Warning: Gradle requires JDK 17+ (JAVA_HOME or java on PATH)."
+    echo "       Skipping the APK build."
   elif ls "$HOME/Library/Android/sdk/platform-tools/adb" >/dev/null 2>&1; then
     echo "== flutter build apk --debug"
     if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
@@ -179,11 +170,11 @@ if [ "$BUILD" = "1" ]; then
     (cd "$HOST_DIR" && flutter build apk --debug)
   fi
   fi
-  # Xcode completo se detecta por /Applications/Xcode.app y se usa con
-  # DEVELOPER_DIR local al proceso: no hace falta xcode-select del sistema.
+  # Use a process-local DEVELOPER_DIR when Xcode is installed under
+  # /Applications/Xcode.app.
   XCODE_DIR="/Applications/Xcode.app/Contents/Developer"
   if [ -d "$XCODE_DIR" ]; then
-    echo "== flutter build ios --simulator --no-codesign (DEVELOPER_DIR local)"
+    echo "== flutter build ios --simulator --no-codesign (process-local DEVELOPER_DIR)"
     if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
       (cd "$HOST_DIR" && DEVELOPER_DIR="$XCODE_DIR" flutter build ios --simulator --no-codesign --dart-define=ORDER_SERVER_URL="$ORDER_SERVER_URL")
     else
@@ -191,19 +182,19 @@ if [ "$BUILD" = "1" ]; then
     fi
     APPEX="$(find "$HOST_DIR/build/ios" -path "*Runner.app/PlugIns/$EXT_NAME.appex" -maxdepth 4 -print -quit 2>/dev/null)"
     if [ -d "$APPEX" ]; then
-      echo "verificado: extensión embebida en $APPEX"
+      echo "Verified embedded extension at $APPEX"
     else
-      echo "error: no se encontró Runner.app/PlugIns/$EXT_NAME.appex tras el build" >&2
+      echo "error: Runner.app/PlugIns/$EXT_NAME.appex missing after build" >&2
       exit 1
     fi
   else
-    echo "aviso: no hay Xcode completo en /Applications/Xcode.app;"
-    echo "       se omite la compilación iOS. El wiring del target ya quedó hecho"
-    echo "       y los pasos manuales están en generated/native/ios/INTEGRATION.md."
+    echo "Warning: Xcode not found at /Applications/Xcode.app."
+    echo "       Skipping the iOS build. For manual extension setup, see"
+    echo "       generated/native/ios/INTEGRATION.md."
   fi
 fi
 
 echo
-echo "HOST LISTO: $HOST_DIR"
-echo "  - app Flutter: flutter run (en la máquina con toolchain)"
-echo "  - E2E del widget: qa/e2e/ del repo"
+echo "HOST READY: $HOST_DIR"
+echo "  - Flutter app: flutter run (with the platform toolchain installed)"
+echo "  - Widget acceptance tests: qa/e2e/ in the repository"

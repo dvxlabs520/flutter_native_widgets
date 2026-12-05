@@ -1,6 +1,6 @@
-# Añade la extensión WidgetKit "CounterWidget" al Runner.xcodeproj del ejemplo.
-# Uso: ruby tool/ios_add_counter_widget.rb
-# Reproducible para 0.1.0: configura App Group, target, fases y embed.
+# Adds the CounterWidget extension to the example Runner.xcodeproj. Run ruby
+# tool/ios_add_counter_widget.rb to configure its target, App Group, build phases,
+# and embedding.
 
 require 'xcodeproj'
 
@@ -12,7 +12,7 @@ BUNDLE_ID = 'dev.openbot.flutterNativeWidgetsExample.CounterWidget'
 project = Xcodeproj::Project.open(PROJECT_PATH)
 
 runner = project.targets.find { |t| t.name == 'Runner' }
-abort 'No se encontró el target Runner' unless runner
+abort 'Runner target not found' unless runner
 
 extension = project.targets.find { |t| t.name == EXTENSION_NAME }
 if extension.nil?
@@ -55,8 +55,8 @@ unless embed.files_references.include?(extension.product_reference)
   embed.add_file_reference(extension.product_reference)
 end
 
-# La fase de embed debe ir antes de "Thin Binary" de Flutter, que escribe en
-# el bundle de la app; si queda después, Xcode detecta un ciclo de build.
+# Embed the extension before Flutter’s Thin Binary phase writes to the app bundle to
+# avoid a build cycle.
 thin_binary_index = runner.build_phases.index do |phase|
   phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase) &&
     phase.name == 'Thin Binary'
@@ -68,4 +68,4 @@ already_depends = runner.dependencies.any? { |d| d.target&.name == EXTENSION_NAM
 runner.add_dependency(extension) unless already_depends
 
 project.save
-puts "Extensión #{EXTENSION_NAME} añadida con App Group #{APP_GROUP}."
+puts "Added extension #{EXTENSION_NAME} with App Group #{APP_GROUP}."

@@ -1,8 +1,7 @@
 import 'package:pigeon/pigeon.dart';
 
-// Contrato tipado 0.1.0 (ver CONTRACT-0.1.0.md). Tras editarlo, ejecutar
-//   dart run pigeon --input pigeon/messages.dart
-// para regenerar los archivos de salida.
+// Typed 0.1.0 contract (see CONTRACT-0.1.0.md). Regenerate bindings after editing:
+// dart run pigeon --input pigeon/messages.dart
 
 @ConfigurePigeon(
   PigeonOptions(
@@ -18,15 +17,13 @@ import 'package:pigeon/pigeon.dart';
 )
 @HostApi()
 abstract class CounterHostApi {
-  /// Persiste [value] para el widget [id] en el almacenamiento nativo
-  /// compartido y después solicita el refresco del widget.
+  /// Persists [value] for widget [id] in shared native storage and requests a
+  /// refresh.
   ///
-  /// Rechaza con error si el valor no puede persistirse o el almacenamiento
-  /// compartido no está disponible.
+  /// Reports an error if shared storage is unavailable or the write fails.
   @async
   void update(String id, int value);
 
-  /// Devuelve el valor persistido para [id], o null cuando el almacén
-  /// nativo todavía no lo contiene.
+  /// Returns the stored value for [id], or null if no value has been written.
   int? read(String id);
 }

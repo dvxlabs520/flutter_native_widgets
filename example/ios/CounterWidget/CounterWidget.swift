@@ -1,8 +1,8 @@
 import WidgetKit
 import SwiftUI
 
-// GENERATED — flutter_native_widgets 0.1.0, contador
-// 'flutter_native_widgets.counter' (int, 0..99, inicial 0).
+// GENERATED — flutter_native_widgets 0.1.0, counter
+// 'flutter_native_widgets.counter' (int, 0..99, initially 0).
 
 private let appGroup = "group.dev.openbot.flutterNativeWidgetsExample"
 private let counterId = "flutter_native_widgets.counter"

@@ -1,16 +1,14 @@
-// host_patch.dart — parches de integración del host temporal de
-// flutter_native_widgets. Sustituye a los scripts python3 embebidos que
-// había en tool/reproduce_host.sh: solo usa dart:io, sin dependencias.
+// Patches the temporary Flutter host using dart:io.
 //
-// Uso:
-//   dart tool/host_patch.dart android <host>   snippets Android (manifest+gradle)
-//   dart tool/host_patch.dart nsc-manifest <host>
-//   dart tool/host_patch.dart internet <host>  permiso INTERNET release
+// Run dart tool/host_patch.dart <command> <host> with one of these commands:
+// android       Merge Android manifest and Gradle snippets.
+// nsc-manifest  Register the network security configuration.
+// internet      Add the INTERNET permission for release builds.
 import 'dart:io';
 
 void main(List<String> args) {
   if (args.length < 2) {
-    stderr.writeln('uso: host_patch.dart <android|nsc-manifest|internet> <host>');
+    stderr.writeln('usage: host_patch.dart <android|nsc-manifest|internet> <host>');
     exitCode = 2;
     return;
   }
@@ -22,7 +20,7 @@ void main(List<String> args) {
     case 'internet':
       patchInternet(args[1]);
     default:
-      stderr.writeln('subcomando desconocido: ${args[0]}');
+      stderr.writeln('unknown subcommand: ${args[0]}');
       exitCode = 2;
   }
 }
@@ -58,10 +56,9 @@ void patchAndroid(String host) {
       text += '\ndependencies {\n    $line\n}\n';
     }
   }
-  // Sin el Compose Compiler las lambdas @Composable de Glance se compilan
-  // como Function0 y el widget falla en runtime (NoSuchMethodError
-  // provideContent). Se declara en settings.gradle.kts con la versión del
-  // plugin Kotlin del host y se aplica en el módulo app.
+  // Declare the Compose compiler in settings using the host Kotlin version and apply
+  // it in the app module. Glance needs the compiler to call provideContent at
+  // runtime.
   final settings = File('$host/android/settings.gradle.kts');
   var stext = settings.readAsStringSync();
   final m = RegExp(r'id\("org\.jetbrains\.kotlin\.android"\) version "([^"]+)"( apply false)?')

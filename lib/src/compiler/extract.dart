@@ -243,8 +243,8 @@ void _extractCall(
     );
   }
 
-  // refs {campo} de la plantilla, validadas contra los campos del contador
-  // con posición exacta — el validador del IR es solo respaldo sin posición.
+  // Check template references at their source positions. The IR validator provides a
+  // fallback without position information.
   final templateExpr = params['displayTemplate'];
   if (displayTemplate != null && templateExpr != null) {
     final fields = spec.counterFields;
@@ -252,8 +252,8 @@ void _extractCall(
     for (final match in spec.templateRefPattern.allMatches(displayTemplate)) {
       final ref = match.group(1)!;
       if (fields.contains(ref)) continue;
-      // posición del {ref} dentro del literal: offset del nodo + índice en
-      // su fuente (aproximación exacta para literales sin escapes raros).
+      // Offset of the reference in the literal. This is exact for literals without
+      // unusual escapes.
       final idx = literalSource.indexOf('{$ref}');
       final offset = templateExpr.offset + (idx < 0 ? 0 : idx);
       final loc = lineInfo.getLocation(offset);

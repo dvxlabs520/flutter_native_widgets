@@ -28,8 +28,8 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.3.1" apply false
     id("org.jetbrains.kotlin.android") version "2.4.20" apply false
-    // Sin el Compose Compiler las lambdas @Composable del widget Glance se
-    // compilan como Function0 y fallan en runtime (NoSuchMethodError).
+    // Glance requires the Compose compiler. Otherwise its composable lambdas compile
+    // to Function0 and fail at runtime with NoSuchMethodError.
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false
 }
 

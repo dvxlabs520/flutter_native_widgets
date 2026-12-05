@@ -1,78 +1,67 @@
-# Contrato Flutter Native Widgets 0.1.0
+# Flutter Native Widgets 0.1.0 contract
 
-Fija lo que la definición Dart declara, lo que la CLI `fnw` emite y lo que
-los generadores nativos (WidgetKit/Swift, Glance/Kotlin) reciben. Deriva del
-hito 1 de `PLAN-0.1.0.md` y de `qa/definition_api/`.
+This contract specifies the Dart definition, the `fnw` output, and the inputs consumed by the WidgetKit (Swift) and Glance (Kotlin) generators. See [milestone 1](PLAN-0.1.0.md) and the [QA reference API](qa/definition_api/native_widget_definition.dart).
 
-## Definición Dart
+## Dart definition
 
-Una sola declaración `const` describe el widget
-(`lib/flutter_native_widgets_definition.dart`, Dart puro, sin Flutter):
+A single `const` declaration describes the widget. Import `flutter_native_widgets_definition.dart` to use the pure Dart API.
 
 ```dart
 const counterWidget = CounterWidgetDefinition(
   id: 'flutter_native_widgets.counter',
   initialValue: 0,
-  type: CounterValueType.integer, // único miembro en 0.1.0
+  type: CounterValueType.integer,
   min: 0,
   max: 99,
-  title: 'Contador',
+  title: 'Counter',
 );
 ```
 
-- `id` (requerido): identificador único, segmentos tipo identificador
-  separados por puntos (`^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$`). Es a la vez la
-  clave de almacenamiento nativo.
-- `initialValue` (requerido): lo que muestra el widget con el almacén vacío.
-- `type` (requerido): `CounterValueType.integer`.
-- `min`/`max`: rango del contador (0..99 por defecto).
-- `title`: nombre visible bajo el valor y `configurationDisplayName` nativo.
+| Field | Contract |
+|---|---|
+| `id` | Required unique identifier and native storage key. Dot-separated segments must match `^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$`. |
+| `initialValue` | Required value to display when storage is empty. |
+| `type` | Required. Version 0.1.0 supports `CounterValueType.integer`. |
+| `min` and `max` | Inclusive range. Defaults to 0 through 99. |
+| `title` | Caption below the value and native configuration display name. |
+| `displayTemplate` | Optional text template such as `{value}/6`. |
 
-## Validación
+## Validation
 
-Dos niveles, misma clase de diagnóstico (campo + causa):
+Dart’s type checker reports an unknown getter such as `definition.valorActual` by name. The invalid QA fixture checks this behavior. The CLI also analyzes the file statically and reports diagnostics with the source path, line, and column.
 
-1. Sistema de tipos Dart: leer un getter inexistente
-   (`definition.valorActual`) falla en `dart analyze` nombrando el campo.
-   Es el caso inválido acordado con QA.
-2. `fnw analyze <file>` lee el archivo estáticamente (sin ejecutarlo) y
-   emite, con `path:línea:columna`:
-   - `FNW000` error de sintaxis o expresión no soportada
-   - `FNW001` referencia a campo que la definición no declara (getter o
-     `bind`/`{template}` del layout)
-   - `FNW002` parámetro desconocido o duplicado
-   - `FNW003` literal de tipo incorrecto
-   - `FNW004` miembro de enum inexistente
-   - `FNW005` rango incoherente (min > max o initial fuera de rango)
-   - `FNW006` id ausente o mal formado
-   - `FNW007` parámetro requerido ausente
-   - `FNW008` nodo de layout desconocido o prop faltante
+| Code | Cause |
+|---|---|
+| FNW000 | Syntax error or unsupported expression |
+| FNW001 | Unknown field in a getter, layout binding, or template |
+| FNW002 | Unknown or duplicate argument |
+| FNW003 | Literal of the wrong type |
+| FNW004 | Unknown enum member |
+| FNW005 | Minimum exceeds maximum, or the initial value is out of range |
+| FNW006 | Missing or malformed ID |
+| FNW007 | Missing required argument |
+| FNW008 | Unknown layout node or missing property |
 
-## IR — entrada de los generadores nativos
+## Intermediate representation
 
-`fnw generate <file>` escribe, por cada definición y junto al archivo de
-declaración bajo `generated/`:
+For each definition, `fnw generate <file>` writes these files under `generated/` beside the input file. The base name is the last segment of the ID.
 
-- `<base>.ir.json` (base = último segmento del id): el IR de abajo. Schema:
-  `contract/widget-ir.schema.json`.
-- `<base>_controller.dart`: el controlador Dart tipado.
-- `native/`: las fuentes Swift/Kotlin para WidgetKit y Glance, emitidas por
-  `lib/src/compiler/native_emit.dart` (módulo de Integración nativa) con la
-  configuración del host (`--app-group`, `--android-package`).
+- `<base>.ir.json` conforms to the [JSON schema](contract/widget-ir.schema.json).
+- `<base>_controller.dart` provides the typed Dart controller.
+- `native/` contains the Swift and Kotlin sources emitted by `lib/src/compiler/native_emit.dart` using the host’s `--app-group` and `--android-package` settings.
 
-Repetir la generación con la misma entrada produce los mismos bytes
-(determinista).
+Identical input and configuration produce identical bytes. For the counter above, the representation includes the following data.
 
 ```json
 {
   "irVersion": 1,
   "kind": "counter",
   "id": "flutter_native_widgets.counter",
-  "displayName": "Contador",
+  "displayName": "Counter",
   "fields": [{"name": "value", "type": "int", "initial": 0, "min": 0, "max": 99}],
   "layout": {"type": "column", "children": [
     {"type": "text", "props": {"bind": "value", "style": "display"}, "refs": ["value"]},
-    {"type": "text", "props": {"text": "Contador", "style": "caption"}}
+    {"type": "text", "props": {"text": "Counter", "style": "caption"}}
   ]},
   "update": {"channel": "CounterHostApi.update", "codec": "pigeon", "arguments": ["id", "value"]},
   "storage": {
@@ -83,41 +72,24 @@ Repetir la generación con la misma entrada produce los mismos bytes
 }
 ```
 
-Reglas para los generadores:
+- `fields` describes widget state. Version 0.1.0 has one integer field, `value`, with `initial`, `min`, and `max`. Field names are valid identifiers.
+- A layout node references fields through `props.bind` or placeholders in `props.template`. The `refs` array lists resolved fields. Validation checks that each exists.
+- `storage.key` equals `id`. iOS uses `UserDefaults(suiteName: appGroup)` with the host’s configured App Group. Android uses the app’s `SharedPreferences`. Both platforms persist the value before requesting a refresh.
+- `update` identifies the Pigeon `CounterHostApi` operation implemented by the plugin.
 
-- `fields[]` es el estado del widget. En 0.1.0 siempre `value` (int) con
-  `initial`, `min`, `max`. Nombres de campo = identificadores válidos.
-- En `layout`, un nodo referencia campos por `props.bind` o `{campo}` en
-  `props.template`; `refs[]` ya los lista resueltos (la validación garantiza
-  que existen).
-- `storage.key` = `id`. iOS: `UserDefaults(suiteName: appGroup)` con el App
-  Group del host (configuración del proyecto anfitrión, no del IR).
-  Android: `SharedPreferences` persistidos por la app. El valor se guarda
-  ANTES de solicitar el refresco del widget.
-- `update` fija la operación del puente runtime (pigeon `CounterHostApi`),
-  ya implementada por el plugin; los generadores no la reimplementan.
+## Typed updates from Flutter
 
-## API de actualización tipada (host Flutter)
-
-El controlador generado (`<base>_controller.dart`) envuelve
-`CounterWidgets` con id y rango fijados:
+The generated controller wraps `CounterWidgets` with the widget’s ID and range.
 
 ```dart
 const counterController = CounterWidgetController();
-await counterController.update(2);   // RangeError fuera de 0..99
-final v = await counterController.increment();
-final stored = await counterController.read(); // null si el almacén está vacío
+await counterController.update(2);
+final next = await counterController.increment();
+final stored = await counterController.read();
 ```
 
-`CounterWidgets.update` persiste y solicita el refresco;
-`CounterWidgets.read` lee el persistido (null si vacío).
+`update` raises a `RangeError` for values outside the declared range. `read` returns the stored value, or `null` when the store is empty.
 
-Subconjunto nativo 0.1.0: los generadores emiten los nodos `column`, `row`,
-`text`, `spacer` y `padding`; `button` (validado en el IR para futuras
-versiones) hace fallar la generación con `ArgumentError` explícito.
+## Native layout support
 
-## Qué NO cubre 0.1.0
-
-Acciones desde el widget (botones táctiles), tipos no enteros, más de un
-campo de estado, layouts libres. El formato IR (`irVersion`) los admite
-después sin romper este contrato.
+The native generators support `column`, `row`, `text`, `spacer`, and `padding`. The intermediate representation validates `button` for future use, but native generation raises an explicit `ArgumentError` for it in 0.1.0. Interactive widget actions, non-integer types, multiple state fields, and arbitrary layouts are outside this version’s scope.
