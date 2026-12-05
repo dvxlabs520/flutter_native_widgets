@@ -10,6 +10,7 @@ import 'package:flutter_native_widgets/flutter_native_widgets_platform_interface
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/main.dart';
+import '../lib/order_preparation.dart';
 
 class PuenteDePrueba extends FlutterNativeWidgetsPlatform {
   final valores = <String, int>{};
@@ -19,6 +20,16 @@ class PuenteDePrueba extends FlutterNativeWidgetsPlatform {
   Future<void> updateCounter(String key, int value) async {
     valores[key] = value;
   }
+}
+
+/// Reproduce la incidencia real de iOS: el directorio Documents no se puede
+/// escribir (antes: HOME ausente → 'null/Documents/...' PathNotFoundException).
+class CacheRota implements OrderCache {
+  @override
+  Future<String?> read() async => null;
+  @override
+  Future<void> write(String json) async =>
+      throw const FileSystemException('Cannot open file', 'null/Documents/order_cache.json');
 }
 
 void main() {
@@ -70,6 +81,40 @@ void main() {
         ),
         getSystemTempDirectory: () => cache!,
       );
+    },
+  );
+
+  testWidgets(
+    'fallo realista de caché no bloquea el arranque: aviso visible y demo usable',
+    (tester) async {
+      final puente = PuenteDePrueba();
+      FlutterNativeWidgetsPlatform.instance = puente;
+      Future<void> espera(String texto) async {
+        final limite = DateTime.now().add(const Duration(seconds: 5));
+        while (find.text(texto).evaluate().isEmpty &&
+            DateTime.now().isBefore(limite)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        expect(find.text(texto), findsOneWidget);
+      }
+
+      await tester.pumpWidget(OrderApp(cache: CacheRota()));
+      // no se queda en el loader: la demo arranca en memoria con aviso visible
+      await espera('2/6 preparado');
+      expect(
+        find.text(
+          'sin almacenamiento local: el pedido no se conservará al cerrar',
+        ),
+        findsOneWidget,
+      );
+      // el progreso llega al puente del widget y la UI sigue operativa
+      expect(puente.valores['flutter_native_widgets.order'], 2);
+      await tester.tap(find.byKey(const Key('sample-update')));
+      await espera('4/6 preparado');
+      expect(puente.valores['flutter_native_widgets.order'], 4);
     },
   );
 }

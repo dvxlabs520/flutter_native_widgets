@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter_native_widgets/flutter_native_widgets.dart';
@@ -36,10 +37,89 @@ final class BridgeIntStore implements IntStore {
 /// las Command Line Tools y cualquier plugin con assets nativos rompe la
 /// fase de scripts de xcodebuild; ver example/order/README.md).
 final class FileOrderCache implements OrderCache {
+  /// Home del sandbox en iOS resuelto con NSHomeDirectory() de Foundation
+  /// llamado por dart:ffi. Platform.environment['HOME'] NO es una API
+  /// garantizada en iOS — ausente en runtimes recientes, con lo que la ruta
+  /// quedaba 'null/Documents/...' y la caché rompía el arranque — mientras
+  /// que NSHomeDirectory es la API soportada por la plataforma. dart:ffi es
+  /// parte del SDK de Dart: no añade plugins, hooks nativos ni pasos de
+  /// compilación (el motivo por el que la caché no usa path_provider, ver
+  /// README); Foundation y libobjc ya están enlazadas en todo proceso iOS.
+  static String? _nsHomeDirectoryFfi() {
+    try {
+      final process = DynamicLibrary.process();
+      final nsHomeDirectory = process
+          .lookupFunction<Pointer Function(), Pointer Function()>(
+            'NSHomeDirectory',
+          );
+      final selRegisterName = process
+          .lookupFunction<Pointer Function(Pointer), Pointer Function(Pointer)>(
+            'sel_registerName',
+          );
+      // objc_msgSend es variadica; en arm64/x86_64 se invoca correctamente a
+      // través del puntero a función con la signatura exacta de esta llamada.
+      final objcMsgSend = process
+          .lookupFunction<
+            Pointer Function(Pointer, Pointer),
+            Pointer Function(Pointer, Pointer)
+          >('objc_msgSend');
+      final malloc = process
+          .lookupFunction<Pointer Function(IntPtr), Pointer Function(int)>(
+            'malloc',
+          );
+      final free = process
+          .lookupFunction<Void Function(Pointer), void Function(Pointer)>(
+            'free',
+          );
+
+      // selector "UTF8String" como cstring en memoria nativa
+      final name = malloc(11);
+      final nameBytes = name.cast<Uint8>().asTypedList(11);
+      nameBytes.setAll(0, 'UTF8String'.codeUnits);
+      nameBytes[10] = 0;
+      final sel = selRegisterName(name);
+      free(name);
+
+      final home = nsHomeDirectory();
+      if (home.address == 0) {
+        return null;
+      }
+      final cstr = objcMsgSend(home, sel); // const char* UTF8, sin copia
+      if (cstr.address == 0) {
+        return null;
+      }
+      final mem = cstr.cast<Uint8>();
+      final out = <int>[];
+      for (var i = 0; ; i++) {
+        final b = mem[i];
+        if (b == 0) {
+          break;
+        }
+        out.add(b);
+      }
+      return utf8.decode(out);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _iosSandboxHome() {
+    final ffiHome = _nsHomeDirectoryFfi();
+    if (ffiHome != null) {
+      return ffiHome;
+    }
+    final envHome = Platform.environment['HOME'];
+    if (envHome != null && envHome.isNotEmpty) {
+      return envHome;
+    }
+    throw StateError(
+      'no se pudo resolver el directorio Documents del sandbox de iOS',
+    );
+  }
+
   static Future<String> _path() async {
     if (Platform.isIOS) {
-      // En iOS HOME apunta al sandbox de la app; Documents existe siempre.
-      return '${Platform.environment['HOME']}/Documents/order_cache.json';
+      return '${_iosSandboxHome()}/Documents/order_cache.json';
     }
     if (Platform.isAndroid) {
       // En Android el nombre de proceso (/proc/self/cmdline) es el package
@@ -90,14 +170,17 @@ void main() {
 /// App de demostración: preparación offline de un pedido de librería.
 /// TODOS los datos son ficticios y de ejemplo.
 class OrderApp extends StatefulWidget {
-  const OrderApp({super.key});
+  const OrderApp({super.key, this.cache});
+
+  /// Caché inyectable en tests; en la app real es [FileOrderCache].
+  final OrderCache? cache;
 
   @override
   State<OrderApp> createState() => _OrderAppState();
 }
 
 class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
-  final cache = FileOrderCache();
+  late final OrderCache cache = widget.cache ?? FileOrderCache();
   late final OrderPreparation preparation = OrderPreparation(
     widgetController: orderController,
     store: const BridgeIntStore(),
@@ -111,6 +194,10 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
   /// no puede operar sobre el pedido v0 ni saltar el guarda de restauración.
   bool ready = false;
 
+  /// Aviso visible y recuperable cuando el almacenamiento local falla: la
+  /// demo sigue usable en memoria en vez de quedarse cargando.
+  String? storageWarning;
+
   @override
   void initState() {
     super.initState();
@@ -123,10 +210,17 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
       // pedido conocido y la acción de muestra sigue funcionando porque su
       // versión se deriva de la restaurada. En modo HTTP explícito no hay
       // siembra ni muestra: la semántica es la original del servidor.
-      final firstRun = await cache.read() == null;
-      await preparation.restore();
-      if (!serverConfigured && firstRun) {
-        await preparation.applySampleSeed();
+      // Un fallo de almacenamiento NO puede bloquear el arranque: la demo
+      // sigue usable en memoria y el aviso queda visible en pantalla.
+      try {
+        final firstRun = await cache.read() == null;
+        await preparation.restore();
+        if (!serverConfigured && firstRun) {
+          await preparation.applySampleSeed();
+        }
+      } catch (_) {
+        storageWarning =
+            'sin almacenamiento local: el pedido no se conservará al cerrar';
       }
       if (!mounted) {
         return;
@@ -267,6 +361,15 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
                         error!,
                         key: const Key('error'),
                         style: const TextStyle(color: Color(0xFFB00020)),
+                      ),
+                    ),
+                  if (storageWarning != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        storageWarning!,
+                        key: const Key('storage-warning'),
+                        style: const TextStyle(color: Color(0xFF8A6D00)),
                       ),
                     ),
                   const SizedBox(height: 8),

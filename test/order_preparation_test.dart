@@ -23,10 +23,16 @@ class FakeBridge extends FlutterNativeWidgetsPlatform {
 
 class MemCache implements OrderCache {
   String? content;
+  bool writeThrows = false;
   @override
   Future<String?> read() async => content;
   @override
-  Future<void> write(String json) async => content = json;
+  Future<void> write(String json) async {
+    if (writeThrows) {
+      throw StateError('caché no escribible');
+    }
+    content = json;
+  }
 }
 
 class _StoreAdapter implements IntStore {
@@ -562,6 +568,23 @@ void main() {
         expect(result, OrderSyncResult.applied);
         expect(preparation.order.version, 8);
         expect(preparation.total, 2); // contenido de siembra 2/6
+      },
+    );
+
+    test(
+      'fallo de caché al aplicar no corrompe el estado en memoria y el error propaga',
+      () async {
+        // la escritura de caché es el último paso de la aplicación: si falla
+        // (Documents no escribible), el pedido queda íntegro en memoria y en
+        // el puente del widget, y el error propaga para mostrarse — no hay
+        // estado a medias silencioso.
+        cache.writeThrows = true;
+        await preparation.restore();
+        await expectLater(preparation.applySampleSeed(), throwsStateError);
+        expect(preparation.total, 2);
+        expect(preparation.order.version, 1);
+        expect(await const OrderWidgetController().read(), 2);
+        expect(bridge.values['flutter_native_widgets.order.line.l1'], 1);
       },
     );
   });
