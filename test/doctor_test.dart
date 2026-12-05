@@ -4,7 +4,10 @@ import 'package:flutter_home_widget_native/src/compiler/cli_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Builds a minimal wired host tree: pubspec, generated output, android and
-/// ios integration artifacts. Mutations simulate broken integrations.
+/// ios integration artifacts. The iOS project graph is realistic: groups
+/// with real paths, a file hierarchy the disk resolution can walk, per-
+/// configuration build settings and the embed phase in the application
+/// target. Mutations simulate broken integrations.
 Directory buildHost({
   bool wired = true,
   bool iosTargetOnlyInComment = false,
@@ -18,6 +21,12 @@ Directory buildHost({
   bool swiftNotInSources = false,
   bool debugRunnerWrongEntitlements = false,
   bool macroEntitlements = false,
+  bool embedOnlyInOtherApp = false,
+  bool brokenSourceRefPath = false,
+  bool entitlementsAbsentInDebug = false,
+  bool xcconfigEntitlements = false,
+  bool xcconfigUnexpanded = false,
+  bool wiredGroupMismatch = false,
 }) {
   final dir = Directory.systemTemp.createTempSync('fnw-doctor-');
 
@@ -35,7 +44,8 @@ Directory buildHost({
   File('${gen.path}/steps_controller.dart').writeAsStringSync('// gen');
   Directory('${gen.path}/native/ios').createSync(recursive: true);
   File('${gen.path}/native/ios/App.entitlements').writeAsStringSync(
-    '<plist><dict><key>com.apple.security.application-groups</key>'
+    '<?xml version="1.0"?>\n<plist version="1.0"><dict>'
+    '<key>com.apple.security.application-groups</key>'
     '<array><string>group.com.acme.steps</string></array></dict></plist>',
   );
 
@@ -60,9 +70,10 @@ Directory buildHost({
   }
 
   if (includeIos) {
-    // Grafo de objetos realista: targets con buildConfigurationList ->
-    // configuraciones Debug/Release con buildSettings, fase de embed en
-    // PlugIns (13) y fase Sources con StepsWidget.swift.
+    // Realistic object graph: groups with real paths (root -> StepsWidget ->
+    // swift), targets with buildConfigurationList -> Debug/Release configs,
+    // the embed copy-files phase in the Runner application target and the
+    // swift file in the widget target Sources phase.
     const appexRef = 'AAAA00000000000000000001';
     const buildFile = 'AAAA00000000000000000002';
     const embedPhase = 'AAAA00000000000000000003';
@@ -77,6 +88,12 @@ Directory buildHost({
     const sourcesPhase = 'AAAA00000000000000000012';
     const widgetConfRelease = 'AAAA00000000000000000013';
     const runnerConfRelease = 'AAAA00000000000000000014';
+    const rootGroup = 'AAAA00000000000000000015';
+    const widgetGroup = 'AAAA00000000000000000016';
+    const runnerGroup = 'AAAA00000000000000000017';
+    const otherAppTarget = 'AAAA00000000000000000018';
+    const otherAppConfList = 'AAAA00000000000000000019';
+    const xcconfigRef = 'AAAA00000000000000000020';
     final widgetEntRel = wrongEntitlementsPath
         ? 'StepsWidget/Missing.entitlements'
         : 'StepsWidget/StepsWidget.entitlements';
@@ -86,17 +103,86 @@ Directory buildHost({
               ? 'Runner/Wrong.entitlements'
               : 'Runner/Runner.entitlements');
     final dstSpec = embedInResources ? '7' : '13';
+    // The embed phase sits in Runner normally; the mutation moves it to a
+    // second application target.
+    final runnerPhases = embedOnlyInOtherApp
+        ? '  buildPhases = (\n  );\n'
+        : '  buildPhases = (\n    $embedPhase /* Embed App Extensions */,\n  );\n';
+    final otherAppObject = embedOnlyInOtherApp
+        ? '''
+$otherAppTarget /* OtherApp */ = {
+  isa = PBXNativeTarget;
+  name = OtherApp;
+  productName = OtherApp;
+  productType = "com.apple.product-type.application";
+  buildConfigurationList = $otherAppConfList /* config */;
+  buildPhases = (
+    $embedPhase /* Embed App Extensions */,
+  );
+};
+$otherAppConfList /* config */ = {
+  isa = XCConfigurationList;
+  buildConfigurations = (
+  );
+};
+'''
+        : '';
     final embedFiles = wired
         ? '  files = (\n    $buildFile /* StepsWidget.appex in Embed App Extensions */,\n  );\n'
         : '  files = (\n  );\n';
     final sourcesFiles =
         swiftNotInSources ? '' : '    $swiftBuildFile /* StepsWidget.swift in Sources */,\n';
+    final swiftRefPath =
+        brokenSourceRefPath ? 'missing/StepsWidget.swift' : 'StepsWidget.swift';
+    final runnerEntLineDebug = entitlementsAbsentInDebug
+        ? ''
+        : '    CODE_SIGN_ENTITLEMENTS = "$runnerEntDebug";\n';
+    final xcconfigBaseRef = xcconfigEntitlements || xcconfigUnexpanded
+        ? '  baseConfigurationReference = $xcconfigRef /* base.xcconfig */;\n'
+        : '';
+    final widgetEntLine = xcconfigEntitlements || xcconfigUnexpanded
+        ? ''
+        : '    CODE_SIGN_ENTITLEMENTS = "$widgetEntRel";\n';
+    final xcconfigObject = xcconfigEntitlements || xcconfigUnexpanded
+        ? '''
+$xcconfigRef /* base.xcconfig */ = {
+  isa = PBXFileReference;
+  path = base.xcconfig;
+  sourceTree = "<group>";
+};
+'''
+        : '';
     final pbx = iosTargetOnlyInComment
         ? '// StepsWidget would be nice\n'
         : '''
+$rootGroup /* root */ = {
+  isa = PBXGroup;
+  children = (
+    $runnerGroup /* Runner */,
+    $widgetGroup /* StepsWidget */,
+    $xcconfigRef /* base.xcconfig */,
+  );
+  sourceTree = "<group>";
+};
+$runnerGroup /* Runner */ = {
+  isa = PBXGroup;
+  children = (
+  );
+  path = Runner;
+  sourceTree = "<group>";
+};
+$widgetGroup /* StepsWidget */ = {
+  isa = PBXGroup;
+  children = (
+    $swiftFileRef /* StepsWidget.swift */,
+  );
+  path = StepsWidget;
+  sourceTree = "<group>";
+};
 $appexRef /* StepsWidget.appex */ = {
   isa = PBXFileReference;
   path = StepsWidget.appex;
+  sourceTree = BUILT_PRODUCTS_DIR;
 };
 $buildFile /* StepsWidget.appex in Embed App Extensions */ = {
   isa = PBXBuildFile;
@@ -108,7 +194,8 @@ $embedPhase /* Embed App Extensions */ = {
 $embedFiles};
 $swiftFileRef /* StepsWidget.swift */ = {
   isa = PBXFileReference;
-  path = StepsWidget.swift;
+  path = $swiftRefPath;
+  sourceTree = "<group>";
 };
 $swiftBuildFile /* StepsWidget.swift in Sources */ = {
   isa = PBXBuildFile;
@@ -119,7 +206,7 @@ $sourcesPhase /* Sources */ = {
   files = (
 $sourcesFiles  );
 };
-$widgetTarget /* StepsWidget */ = {
+$xcconfigObject$widgetTarget /* StepsWidget */ = {
   isa = PBXNativeTarget;
   name = StepsWidget;
   productName = StepsWidget;
@@ -136,11 +223,8 @@ $runnerTarget /* Runner */ = {
   productName = Runner;
   productType = "com.apple.product-type.application";
   buildConfigurationList = $runnerConfList /* config */;
-  buildPhases = (
-    $embedPhase /* Embed App Extensions */,
-  );
-};
-$widgetConfList /* config */ = {
+$runnerPhases};
+$otherAppObject$widgetConfList /* config */ = {
   isa = XCConfigurationList;
   buildConfigurations = (
     $widgetConf /* Debug */,
@@ -157,17 +241,15 @@ $runnerConfList /* config */ = {
 $widgetConf /* Debug */ = {
   isa = XCBuildConfiguration;
   name = Debug;
-  buildSettings = {
-    CODE_SIGN_ENTITLEMENTS = "$widgetEntRel";
-    INFOPLIST_FILE = "StepsWidget/Info.plist";
+$xcconfigBaseRef  buildSettings = {
+$widgetEntLine    INFOPLIST_FILE = "StepsWidget/Info.plist";
   };
 };
 $runnerConf /* Debug */ = {
   isa = XCBuildConfiguration;
   name = Debug;
   buildSettings = {
-    CODE_SIGN_ENTITLEMENTS = "$runnerEntDebug";
-    INFOPLIST_FILE = "Runner/Info.plist";
+$runnerEntLineDebug    INFOPLIST_FILE = "Runner/Info.plist";
   };
 };
 $widgetConfRelease /* Release */ = {
@@ -191,9 +273,22 @@ $runnerConfRelease /* Release */ = {
       ..createSync(recursive: true)
       ..writeAsStringSync(pbx);
 
+    final wiredGroup =
+        wiredGroupMismatch ? 'group.com.acme.other' : 'group.com.acme.steps';
     File('${dir.path}/ios/StepsWidget/StepsWidget.swift')
       ..createSync(recursive: true)
-      ..writeAsStringSync('// swift');
+      ..writeAsStringSync(
+        'private let appGroup = "$wiredGroup"\n// widget swift',
+      );
+
+    if (xcconfigEntitlements || xcconfigUnexpanded) {
+      final value = xcconfigUnexpanded
+          ? '\$(SOME_CUSTOM_VAR)/StepsWidget.entitlements'
+          : 'StepsWidget/StepsWidget.entitlements';
+      File('${dir.path}/ios/base.xcconfig').writeAsStringSync(
+        '// base config\nCODE_SIGN_ENTITLEMENTS = $value\n',
+      );
+    }
 
     final groupsXml = groupUnderWrongKey
         ? '<key>com.example.other</key><array><string>group.com.acme.steps</string></array>'
@@ -205,7 +300,9 @@ $runnerConfRelease /* Release */ = {
     ]) {
       File(path)
         ..createSync(recursive: true)
-        ..writeAsStringSync('<plist><dict>$groupsXml</dict></plist>');
+        ..writeAsStringSync(
+          '<?xml version="1.0"?>\n<plist version="1.0"><dict>$groupsXml</dict></plist>',
+        );
     }
 
     final infoKeys = missingInfoPlistKeys
@@ -214,8 +311,54 @@ $runnerConfRelease /* Release */ = {
               '<key>FlutterNativeWidgetsWidgetKind</key><string>StepsWidget</string>';
     File('${dir.path}/ios/Runner/Info.plist')
       ..createSync(recursive: true)
-      ..writeAsStringSync('<plist><dict>$infoKeys</dict></plist>');
+      ..writeAsStringSync(
+        '<?xml version="1.0"?>\n<plist version="1.0"><dict>$infoKeys</dict></plist>',
+      );
   }
+  return dir;
+}
+
+/// Builds a host whose widget target compiles through a synchronized root
+/// group (Xcode 16 style) instead of explicit Sources membership.
+Directory buildSynchronizedHost({required bool excludeSwift}) {
+  final dir = buildHost();
+  final pbxFile = File('${dir.path}/ios/Runner.xcodeproj/project.pbxproj');
+  final classic = pbxFile.readAsStringSync();
+  const syncGroup = 'BBBB00000000000000000001';
+  const exceptionSet = 'BBBB00000000000000000002';
+  const widgetTarget = 'AAAA00000000000000000004';
+  const swiftBuildFile = 'AAAA00000000000000000011';
+  // Drop the explicit sources membership, attach the synchronized group.
+  var mutated = classic.replaceAll(
+    '    $swiftBuildFile /* StepsWidget.swift in Sources */,\n',
+    '',
+  );
+  final exceptionObject = excludeSwift
+      ? '''
+$exceptionSet /* Exceptions for "StepsWidget" folder in "StepsWidget" target */ = {
+  isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+  membershipExceptions = (
+    StepsWidget.swift,
+  );
+  target = $widgetTarget /* StepsWidget */;
+};
+'''
+      : '';
+  final exceptionsList = excludeSwift
+      ? '  exceptions = (\n    $exceptionSet /* exception */,\n  );\n'
+      : '';
+  mutated = '''
+$syncGroup /* StepsWidget */ = {
+  isa = PBXFileSystemSynchronizedRootGroup;
+  path = StepsWidget;
+  sourceTree = "<group>";
+$exceptionsList};
+$exceptionObject$mutated'''.replaceAll(
+    '  buildPhases = (\n    AAAA00000000000000000012 /* Sources */,\n  );\n',
+    '  buildPhases = (\n    AAAA00000000000000000012 /* Sources */,\n  );\n'
+    '  fileSystemSynchronizedGroups = (\n    $syncGroup /* StepsWidget */,\n  );\n',
+  );
+  pbxFile.writeAsStringSync(mutated);
   return dir;
 }
 
@@ -234,6 +377,12 @@ List<DoctorCheck> run(
   bool swiftNotInSources = false,
   bool debugRunnerWrongEntitlements = false,
   bool macroEntitlements = false,
+  bool embedOnlyInOtherApp = false,
+  bool brokenSourceRefPath = false,
+  bool entitlementsAbsentInDebug = false,
+  bool xcconfigEntitlements = false,
+  bool xcconfigUnexpanded = false,
+  bool wiredGroupMismatch = false,
 }) {
   final host = buildHost(
     wired: wired,
@@ -248,6 +397,12 @@ List<DoctorCheck> run(
     swiftNotInSources: swiftNotInSources,
     debugRunnerWrongEntitlements: debugRunnerWrongEntitlements,
     macroEntitlements: macroEntitlements,
+    embedOnlyInOtherApp: embedOnlyInOtherApp,
+    brokenSourceRefPath: brokenSourceRefPath,
+    entitlementsAbsentInDebug: entitlementsAbsentInDebug,
+    xcconfigEntitlements: xcconfigEntitlements,
+    xcconfigUnexpanded: xcconfigUnexpanded,
+    wiredGroupMismatch: wiredGroupMismatch,
   );
   addTearDown(() => host.deleteSync(recursive: true));
   return doctorChecks(
@@ -391,5 +546,86 @@ void main() {
       (c) => c.label.contains('Runner (Debug)') && c.label.contains('grant the App Group'),
     );
     expect(debug.ok, isTrue);
+  });
+
+  // --- second SOL review: mutations that passed falsely ---
+
+  test('SOL2: embed phase only in a second app target fails', () {
+    final checks = run(Directory.systemTemp, embedOnlyInOtherApp: true);
+    final target = checks.singleWhere((c) => c.label.contains('extension target'));
+    expect(target.ok, isFalse, reason: 'embedded into OtherApp must not count');
+  });
+
+  test('SOL2: source ref repointed to missing/ fails although file exists', () {
+    final checks = run(Directory.systemTemp, brokenSourceRefPath: true);
+    final src = checks.singleWhere((c) => c.label.contains('belong to the target'));
+    expect(src.ok, isFalse, reason: 'the reference resolves to no real file');
+  });
+
+  test('SOL2: entitlements absent in one config fails naming that config', () {
+    final checks = run(Directory.systemTemp, entitlementsAbsentInDebug: true);
+    final missing = checks.singleWhere(
+      (c) => c.label.contains('Runner (Debug)') && c.label.contains('has CODE_SIGN_ENTITLEMENTS'),
+    );
+    expect(missing.ok, isFalse);
+    expect(missing.fix, contains('Debug'));
+    // Release still passes — the failure is precise.
+    final release = checks.singleWhere(
+      (c) => c.label.contains('Runner (Release)') && c.label.contains('grant the App Group'),
+    );
+    expect(release.ok, isTrue);
+  });
+
+  test('SOL2: xcconfig-indirected entitlements resolve and pass', () {
+    final checks = run(Directory.systemTemp, xcconfigEntitlements: true);
+    final debug = checks.singleWhere(
+      (c) => c.label.contains('StepsWidget (Debug)') && c.label.contains('grant the App Group'),
+    );
+    expect(debug.ok, isTrue);
+  });
+
+  test('SOL2: xcconfig with unexpanded variables is indeterminate, never a pass', () {
+    final checks = run(Directory.systemTemp, xcconfigUnexpanded: true);
+    final det = checks.singleWhere(
+      (c) => c.label.contains('StepsWidget (Debug)') && c.label.contains('determinable'),
+    );
+    expect(det.ok, isFalse);
+    expect(det.fix, contains('unexpanded'));
+  });
+
+  test('SOL2: synchronized group compiles the swift and passes', () {
+    final host = buildSynchronizedHost(excludeSwift: false);
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    final src = checks.singleWhere((c) => c.label.contains('belong to the target'));
+    expect(src.ok, isTrue);
+  });
+
+  test('SOL2: swift excluded from the synchronized group fails', () {
+    final host = buildSynchronizedHost(excludeSwift: true);
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    final src = checks.singleWhere((c) => c.label.contains('belong to the target'));
+    expect(src.ok, isFalse, reason: 'membership exception linked to the target excludes it');
+  });
+
+  test('SOL2: wired appGroup disagreeing with Info.plist fails', () {
+    final checks = run(Directory.systemTemp, wiredGroupMismatch: true);
+    final grp = checks.singleWhere((c) => c.label.contains('appGroup matches Info.plist'));
+    expect(grp.ok, isFalse);
+    expect(grp.fix, contains('group.com.acme.other'));
+  });
+
+  test('plist parser: nested dict keys do not leak into the top level', () {
+    const nested = '<?xml version="1.0"?><plist version="1.0"><dict>'
+        '<key>outer</key><dict>'
+        '<key>com.apple.security.application-groups</key>'
+        '<array><string>group.evil</string></array>'
+        '</dict>'
+        '</dict></plist>';
+    expect(plistGrantsAppGroup(nested, 'group.evil'), isFalse);
+    expect(plistStringValue(nested, 'com.apple.security.application-groups'), isNull);
   });
 }

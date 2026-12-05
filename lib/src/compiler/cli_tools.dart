@@ -113,23 +113,112 @@ bool declaresDependency(String yaml, String package) {
   return false;
 }
 
-/// Whether [plistXml] grants exactly [group] inside the
-/// `com.apple.security.application-groups` array — a similar group under
-/// another key does not count.
-bool plistGrantsAppGroup(String plistXml, String group) {
-  final match = RegExp(
-    '<key>com\\.apple\\.security\\.application-groups</key>\\s*<array>([\\s\\S]*?)</array>',
-  ).firstMatch(plistXml);
-  if (match == null) return false;
-  return match.group(1)!.contains('<string>$group</string>');
+/// Parses plist XML into Dart values: dict → `Map<String, Object?>`,
+/// array → `List<Object?>`, string/integer/real/date/data → `String`,
+/// true/false → `bool`. Returns null when the document is not a readable
+/// plist. Small recursive-descent parser — enough for entitlements and
+/// Info.plist, and structured: a key inside a nested dict never leaks into
+/// the top level the way a flat text search would.
+Object? parsePlistXml(String xml) {
+  var pos = 0;
+
+  void skipWs() {
+    while (pos < xml.length &&
+        (xml[pos] == ' ' || xml[pos] == '\t' || xml[pos] == '\n' || xml[pos] == '\r')) {
+      pos++;
+    }
+  }
+
+  bool tryEat(String tag) {
+    skipWs();
+    if (xml.startsWith(tag, pos)) {
+      pos += tag.length;
+      return true;
+    }
+    return false;
+  }
+
+  String decodeEntities(String text) => text
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&amp;', '&');
+
+  String? readTextUntil(String closeTag) {
+    final end = xml.indexOf(closeTag, pos);
+    if (end < 0) return null;
+    final text = xml.substring(pos, end);
+    pos = end + closeTag.length;
+    return decodeEntities(text);
+  }
+
+  Object? readValue() {
+    skipWs();
+    if (tryEat('<dict>')) {
+      final map = <String, Object?>{};
+      while (true) {
+        if (tryEat('</dict>')) return map;
+        if (!tryEat('<key>')) return null;
+        final key = readTextUntil('</key>');
+        if (key == null) return null;
+        final value = readValue();
+        if (value == null) return null;
+        map[key] = value;
+      }
+    }
+    if (tryEat('<array>')) {
+      final list = <Object?>[];
+      while (true) {
+        if (tryEat('</array>')) return list;
+        final value = readValue();
+        if (value == null) return null;
+        list.add(value);
+      }
+    }
+    for (final tag in ['<string>', '<integer>', '<real>', '<date>', '<data>']) {
+      if (tryEat(tag)) {
+        final close = '</${tag.substring(1)}';
+        return readTextUntil(close) ?? (throw StateError('unclosed'));
+      }
+    }
+    if (tryEat('<true/>') || tryEat('<true />')) return true;
+    if (tryEat('<false/>') || tryEat('<false />')) return false;
+    return null;
+  }
+
+  try {
+    // Skip the xml declaration and <plist ...> preamble.
+    final start = xml.indexOf('<dict>');
+    final arrayStart = xml.indexOf('<array>');
+    if (start < 0 && arrayStart < 0) return null;
+    if (arrayStart >= 0 && (start < 0 || arrayStart < start)) {
+      pos = arrayStart;
+    } else {
+      pos = start;
+    }
+    return readValue();
+  } catch (_) {
+    return null;
+  }
 }
 
-/// The string value of a simple `<key>` in [plistXml], or null.
+/// Whether [plistXml] grants exactly [group] inside the
+/// `com.apple.security.application-groups` array — a similar group under
+/// another key, or in a nested dict, does not count.
+bool plistGrantsAppGroup(String plistXml, String group) {
+  final root = parsePlistXml(plistXml);
+  if (root is! Map) return false;
+  final groups = root['com.apple.security.application-groups'];
+  return groups is List && groups.contains(group);
+}
+
+/// The string value of a simple top-level `<key>` in [plistXml], or null.
 String? plistStringValue(String plistXml, String key) {
-  final match = RegExp(
-    '<key>$key</key>\\s*<string>([^<]*)</string>',
-  ).firstMatch(plistXml);
-  return match?.group(1);
+  final root = parsePlistXml(plistXml);
+  if (root is! Map) return null;
+  final value = root[key];
+  return value is String ? value : null;
 }
 
 /// One object of a `.pbxproj` file: its hex id, its `isa` type and the raw
@@ -163,6 +252,87 @@ final class PbxObject {
         ref.group(1)!,
     ];
   }
+
+  /// Plain string items of a list key — `key = ( Foo.swift, "bar baz", );`.
+  /// Unlike [refs], which only sees 24-char hex object ids, this returns the
+  /// literal entries: synchronized-group membership exceptions are plain
+  /// relative paths, not object references.
+  List<String> stringList(String key) {
+    final match = RegExp(
+      '\\b${RegExp.escape(key)}\\s*=\\s*\\(([^)]*)\\)',
+    ).firstMatch(body);
+    if (match == null) return const [];
+    final items = <String>[];
+    for (final raw in match.group(1)!.split(',')) {
+      var item = raw.replaceAll(RegExp('/\\*[^*]*\\*/'), '').trim();
+      if (item.isEmpty) continue;
+      if (item.startsWith('"') && item.endsWith('"') && item.length >= 2) {
+        item = item.substring(1, item.length - 1);
+      }
+      if (item.isNotEmpty) items.add(item);
+    }
+    return items;
+  }
+}
+
+/// Maps every object id inside a group `children` list to that group — the
+/// inverse relation the pbxproj format omits, needed to resolve the real
+/// disk path of a file reference by walking up the group hierarchy.
+Map<String, PbxObject> pbxParentGroups(Map<String, PbxObject> objects) {
+  final parents = <String, PbxObject>{};
+  for (final obj in objects.values) {
+    if (obj.isa != 'PBXGroup' && obj.isa != 'PBXVariantGroup') continue;
+    for (final child in obj.refs('children')) {
+      parents[child] = obj;
+    }
+  }
+  return parents;
+}
+
+/// Resolves the real disk path of a file reference or group, relative to the
+/// ios/ directory, by walking up the group hierarchy. Xcode semantics: each
+/// object's `sourceTree` decides how its `path` is interpreted — `<group>`
+/// (the default) is relative to the parent group, `SOURCE_ROOT` to the
+/// project directory, `<absolute>` absolute. Organizational groups with only
+/// a `name` and no `path` contribute nothing. Returns null for paths outside
+/// the source tree (BUILT_PRODUCTS_DIR, SDKROOT) or with unexpanded
+/// variables — the caller treats that as indeterminate, never as success.
+String? resolvePbxDiskPath(
+  Map<String, PbxObject> objects,
+  Map<String, PbxObject> parents,
+  String fileId,
+) {
+  final start = objects[fileId];
+  if (start == null) return null;
+  final components = <String>[];
+  var node = start;
+  for (var guard = 0; guard < 64; guard++) {
+    final tree = (node.scalar('sourceTree') ?? '<group>').replaceAll('"', '');
+    if (tree == 'BUILT_PRODUCTS_DIR' ||
+        tree == 'SDKROOT' ||
+        tree == 'DEVELOPER_DIR') {
+      return null;
+    }
+    final ownPath = node.scalar('path');
+    if (tree == '<absolute>') {
+      if (ownPath == null) return null;
+      components.insert(0, ownPath.startsWith('/') ? ownPath : '/$ownPath');
+      break;
+    }
+    if (ownPath != null && ownPath.isNotEmpty) {
+      components.insert(0, ownPath);
+    }
+    if (tree == 'SOURCE_ROOT') break;
+    final parent = parents[node.id];
+    if (parent == null) break; // root group: sits at the project directory
+    node = parent;
+  }
+  final joined = components
+      .join('/')
+      .replaceAll(RegExp('/+'), '/')
+      .replaceAll(RegExp('^\\./'), '');
+  if (joined.isEmpty || joined.contains(r'$(')) return null;
+  return joined;
 }
 
 /// Parses the object graph of a `.pbxproj` file: every `HEXID /* comment */ =
@@ -188,15 +358,62 @@ Map<String, PbxObject> parsePbxprojObjects(String text) {
   return objects;
 }
 
-/// Resolves the entitlements file each target configuration uses, following
-/// the project object graph: target -> buildConfigurationList -> each
-/// XCBuildConfiguration -> buildSettings.CODE_SIGN_ENTITLEMENTS. Normal path
-/// macros ($(SRCROOT), $(PROJECT_DIR)) expand to the ios/ directory. Returns
-/// target name -> configuration name -> entitlements path relative to ios/.
-Map<String, Map<String, String>> entitlementsByTargetConfig(
+/// Resolution status of the effective CODE_SIGN_ENTITLEMENTS for one build
+/// configuration of one target.
+enum EntitlementStatus { resolved, missing, indeterminate }
+
+/// The effective entitlements of one configuration: the resolved path
+/// relative to ios/ when [status] is [EntitlementStatus.resolved], plus a
+/// human-readable detail for the failing states so the diagnostic can name
+/// exactly what is absent or could not be determined.
+final class EntitlementResolution {
+  const EntitlementResolution(this.status, [this.path, this.detail]);
+  final EntitlementStatus status;
+  final String? path;
+  final String? detail;
+}
+
+String _expandEntitlementMacros(String value) => value
+    .replaceAll('\$(SRCROOT)', '.')
+    .replaceAll('\$(PROJECT_DIR)', '.')
+    .replaceAll('\$(SOURCE_ROOT)', '.');
+
+/// Reads `CODE_SIGN_ENTITLEMENTS` from an xcconfig file, following `#include`
+/// chains (depth-bounded). Returns null when no level defines it.
+String? _xcconfigEntitlements(String path, {int depth = 0}) {
+  if (depth > 4) return null;
+  final text = _read(File(path));
+  if (text == null) return null;
+  String? found;
+  for (final raw in text.split('\n')) {
+    final line = raw.replaceFirst(RegExp(r'\s*//.*$'), '').trim();
+    final inc = RegExp('#include\\s+"([^"]+)"').firstMatch(line);
+    if (inc != null) {
+      final dir = path.substring(0, path.lastIndexOf('/'));
+      final nested = _xcconfigEntitlements('${dir}/${inc.group(1)}', depth: depth + 1);
+      if (nested != null) found = nested;
+      continue;
+    }
+    final match = RegExp('^CODE_SIGN_ENTITLEMENTS\\s*=\\s*(.+?)\\s*\$').firstMatch(line);
+    if (match != null) found = match.group(1);
+  }
+  return found;
+}
+
+/// Resolves the effective entitlements of EVERY configuration of every
+/// native target — target name -> configuration name -> resolution. The
+/// configuration list is enumerated from the project object graph, so a
+/// configuration that simply drops CODE_SIGN_ENTITLEMENTS still appears and
+/// is diagnosed by name as missing instead of silently passing. Lookup order
+/// follows Xcode: the direct buildSettings value wins; otherwise the
+/// baseConfigurationReference xcconfig chain is consulted. Values with
+/// unexpandable variables are indeterminate — never a silent pass.
+Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
   Map<String, PbxObject> objects,
+  Map<String, PbxObject> parents,
+  String iosDir,
 ) {
-  final result = <String, Map<String, String>>{};
+  final result = <String, Map<String, EntitlementResolution>>{};
   for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget')) {
     final name = obj.scalar('name');
     final listRef = RegExp('buildConfigurationList\\s*=\\s*([A-F0-9]{24})')
@@ -208,28 +425,72 @@ Map<String, Map<String, String>> entitlementsByTargetConfig(
     for (final configId in configList.refs('buildConfigurations')) {
       final config = objects[configId];
       if (config == null) continue;
-      final ent = config.scalar('CODE_SIGN_ENTITLEMENTS');
-      if (ent == null) continue;
       final configName = config.scalar('name') ?? configId;
-      // xcconfig indirection: a baseConfigurationReference means build
-      // settings may come from a file the doctor cannot fully evaluate —
-      // still report the direct value, expanding normal path macros.
-      final expanded = ent
-          .replaceAll('\$(SRCROOT)', '.')
-          .replaceAll('\$(PROJECT_DIR)', '.')
-          .replaceAll('\$(SOURCE_ROOT)', '.');
-      result.putIfAbsent(name, () => {})[configName] = expanded;
+      EntitlementResolution resolution;
+      final direct = config.scalar('CODE_SIGN_ENTITLEMENTS');
+      final baseRefId = RegExp('baseConfigurationReference\\s*=\\s*([A-F0-9]{24})')
+          .firstMatch(config.body)
+          ?.group(1);
+      if (direct != null) {
+        final expanded = _expandEntitlementMacros(direct);
+        resolution = expanded.contains(r'$(')
+            ? EntitlementResolution(
+                EntitlementStatus.indeterminate,
+                null,
+                'value "$direct" keeps unexpanded variables',
+              )
+            : EntitlementResolution(EntitlementStatus.resolved, expanded);
+      } else if (baseRefId != null) {
+        final rel = resolvePbxDiskPath(objects, parents, baseRefId);
+        final xcvalue = rel == null
+            ? null
+            : _xcconfigEntitlements('$iosDir/$rel');
+        if (xcvalue == null) {
+          resolution = EntitlementResolution(
+            EntitlementStatus.missing,
+            null,
+            'neither the configuration nor its xcconfig define it',
+          );
+        } else {
+          final expanded = _expandEntitlementMacros(xcvalue);
+          resolution = expanded.contains(r'$(')
+              ? EntitlementResolution(
+                  EntitlementStatus.indeterminate,
+                  null,
+                  'xcconfig value "$xcvalue" keeps unexpanded variables',
+                )
+              : EntitlementResolution(EntitlementStatus.resolved, expanded);
+        }
+      } else {
+        resolution = EntitlementResolution(
+          EntitlementStatus.missing,
+          null,
+          'no direct setting and no base xcconfig',
+        );
+      }
+      result.putIfAbsent(name, () => {})[configName] = resolution;
     }
   }
   return result;
 }
 
-/// Whether the extension target actually compiles [widgetName].swift: the
-/// file appears in the target's PBXSourcesBuildPhase, or the target uses a
-/// synchronized root group covering the widget folder (Xcode 16 style) whose
-/// exceptions do not exclude it. A file that merely exists on disk does not
-/// count.
-bool widgetSourcesCompiled(Map<String, PbxObject> objects, String widgetName) {
+/// Whether the extension target actually compiles [widgetName].swift AND the
+/// compiled reference resolves to a file that exists on disk. Both wiring
+/// styles are supported. Classic membership: the file appears in the
+/// target's PBXSourcesBuildPhase and its fileRef resolves through the group
+/// hierarchy to a real file — a reference repointed at `missing/` fails even
+/// when the original file still sits at the conventional location, because
+/// the project no longer compiles it. Xcode 16 synchronized groups: the
+/// target scans the folder itself, the file must exist inside the resolved
+/// folder on disk, and a membership exception *linked to this very target*
+/// that names the file excludes it. A file that merely exists on disk never
+/// counts on its own.
+bool widgetSourcesCompiled(
+  Map<String, PbxObject> objects,
+  String widgetName,
+  String iosDir,
+) {
+  final parents = pbxParentGroups(objects);
   PbxObject? widgetTarget;
   for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget')) {
     if (obj.scalar('name') == widgetName ||
@@ -239,27 +500,54 @@ bool widgetSourcesCompiled(Map<String, PbxObject> objects, String widgetName) {
     }
   }
   if (widgetTarget == null) return false;
+  final swiftName = '$widgetName.swift';
+
+  bool existsOnDisk(String relative) {
+    final f = File('$iosDir/$relative');
+    return f.existsSync();
+  }
 
   // Xcode 16 synchronized groups: the target scans the folder itself.
   for (final groupId in widgetTarget.refs('fileSystemSynchronizedGroups')) {
     final group = objects[groupId];
     if (group == null) continue;
-    final path = group.scalar('path') ?? group.scalar('name') ?? '';
-    if (path == widgetName || path.endsWith('/$widgetName')) {
-      // Exceptions can exclude files from an otherwise synchronized folder.
-      for (final exId in group.refs('exceptions')) {
-        final ex = objects[exId];
-        if (ex != null &&
-            ex.refs('membershipExceptions').isNotEmpty &&
-            ex.body.contains('$widgetName.swift')) {
-          return false;
-        }
+    final rel = resolvePbxDiskPath(objects, parents, groupId);
+    if (rel == null) continue;
+    final dir = Directory('$iosDir/$rel');
+    if (!dir.existsSync()) continue;
+    // The synchronized scan is recursive: the swift counts when present
+    // anywhere below the group folder.
+    final present = dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .any((f) => f.uri.pathSegments.last == swiftName);
+    if (!present) continue;
+    // Membership exceptions linked to THIS target exclude files the folder
+    // scan would otherwise compile. Entries are plain relative paths, not
+    // object references.
+    var excluded = false;
+    for (final exId in group.refs('exceptions')) {
+      final ex = objects[exId];
+      if (ex == null ||
+          ex.isa != 'PBXFileSystemSynchronizedBuildFileExceptionSet') {
+        continue;
       }
-      return true;
+      final targetRef = RegExp('\\btarget\\s*=\\s*([A-F0-9]{24})')
+          .firstMatch(ex.body)
+          ?.group(1);
+      if (targetRef != widgetTarget.id) continue;
+      final exceptions = ex.stringList('membershipExceptions');
+      if (exceptions.any(
+        (e) => e == swiftName || e.endsWith('/$swiftName'),
+      )) {
+        excluded = true;
+      }
     }
+    if (!excluded) return true;
   }
 
-  // Classic explicit membership: the swift file in the sources phase.
+  // Classic explicit membership: the swift file in the sources phase, with
+  // its fileRef resolved through the group hierarchy to a real disk file.
   for (final phaseId in widgetTarget.refs('buildPhases')) {
     final phase = objects[phaseId];
     if (phase == null || phase.isa != 'PBXSourcesBuildPhase') continue;
@@ -269,11 +557,14 @@ bool widgetSourcesCompiled(Map<String, PbxObject> objects, String widgetName) {
       final fileRefId = RegExp('fileRef\\s*=\\s*([A-F0-9]{24})')
           .firstMatch(buildFile.body)
           ?.group(1);
-      final file = fileRefId == null ? null : objects[fileRefId];
+      if (fileRefId == null) continue;
+      final file = objects[fileRefId];
       final name = file?.scalar('path') ?? file?.scalar('name');
-      if (name == '$widgetName.swift' || (name ?? '').endsWith('/$widgetName.swift')) {
-        return true;
-      }
+      if (name == null) continue;
+      final leaf = name.split('/').last;
+      if (leaf != swiftName) continue;
+      final rel = resolvePbxDiskPath(objects, parents, fileRefId);
+      if (rel != null && existsOnDisk(rel)) return true;
     }
   }
   return false;
@@ -285,19 +576,44 @@ final class PbxWidgetLink {
     required this.hasTarget,
     required this.isAppExtension,
     required this.embeddedInRunner,
+    this.hostTargetName,
   });
   final bool hasTarget;
   final bool isAppExtension;
   final bool embeddedInRunner;
 
+  /// Name of the host application target the extension must embed into —
+  /// `Runner` when present, else the single application target. Null means
+  /// no suitable host could be determined.
+  final String? hostTargetName;
+
   bool get complete => hasTarget && isAppExtension && embeddedInRunner;
+}
+
+/// The application target that hosts extensions in this project. Flutter
+/// convention names it `Runner`; when several application targets exist and
+/// none is Runner the host is indeterminate — embedding into any other
+/// target (a second app, a test bundle) does not install the extension in
+/// the app that ships.
+PbxObject? hostApplicationTarget(Map<String, PbxObject> objects) {
+  final apps = [
+    for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget'))
+      if ((obj.scalar('productType') ?? '').endsWith('application')) obj,
+  ];
+  if (apps.isEmpty) return null;
+  for (final app in apps) {
+    if (app.scalar('name') == 'Runner') return app;
+  }
+  return apps.length == 1 ? apps.first : null;
 }
 
 /// Verifies through the project object graph — never by stray text — that
 /// [widgetName] is a real extension target whose `.appex` product is embedded
-/// in the host app target: target → productReference (the appex file), and
-/// the host target → its embed copy-files phase → that very same file.
-/// Comments alone, or an appex that exists but no phase references, fail.
+/// in THE host application target: target → productReference (the appex
+/// file), and the host target → its PlugIns copy-files phase
+/// (dstSubfolderSpec 13) → that very same product reference. Comments alone,
+/// an appex no phase references, embedding into Resources, or embedding into
+/// any target other than the host application all fail.
 PbxWidgetLink linkWidgetExtension(
   Map<String, PbxObject> objects,
   String widgetName,
@@ -329,11 +645,10 @@ PbxWidgetLink linkWidgetExtension(
   final appexPath = productFile?.scalar('path') ?? productFile?.scalar('name');
   final productIsAppex = appexPath == '$widgetName.appex';
 
-  // The host (non-extension) targets and their embed phases.
+  final host = hostApplicationTarget(objects);
+  final hostName = host?.scalar('name');
   var embedded = false;
-  for (final host in objects.values.where(
-    (o) => o.isa == 'PBXNativeTarget' && o.id != widgetTarget!.id,
-  )) {
+  if (host != null && productIsAppex && productRefId != null) {
     for (final phaseId in host.refs('buildPhases')) {
       final phase = objects[phaseId];
       if (phase == null || phase.isa != 'PBXCopyFilesBuildPhase') continue;
@@ -346,15 +661,9 @@ PbxWidgetLink linkWidgetExtension(
         final fileRefId = RegExp(
           'fileRef\\s*=\\s*([A-F0-9]{24})',
         ).firstMatch(buildFile.body)?.group(1);
-        if (fileRefId != null &&
-            fileRefId == productRefId &&
-            productIsAppex) {
-          embedded = true;
-        }
-        // Also count a reference to any file object that IS the appex.
-        final referenced = fileRefId == null ? null : objects[fileRefId];
-        if ((referenced?.scalar('path') ?? referenced?.scalar('name')) ==
-            '$widgetName.appex') {
+        // The exact product reference of the extension target — not just
+        // any file that happens to share the appex name.
+        if (fileRefId != null && fileRefId == productRefId) {
           embedded = true;
         }
       }
@@ -363,7 +672,8 @@ PbxWidgetLink linkWidgetExtension(
   return PbxWidgetLink(
     hasTarget: true,
     isAppExtension: isAppExtension,
-    embeddedInRunner: embedded && productIsAppex,
+    embeddedInRunner: embedded,
+    hostTargetName: hostName,
   );
 }
 
@@ -503,16 +813,33 @@ List<DoctorCheck> doctorChecks({
         ),
       );
     } else {
+      final iosDir = '$root/ios';
       final pbxText =
           _read(File('$root/ios/Runner.xcodeproj/project.pbxproj')) ?? '';
       final objects = parsePbxprojObjects(pbxText);
-      final entitlementsConfigs = entitlementsByTargetConfig(objects);
+      final pbxParents = pbxParentGroups(objects);
+      final entitlementsConfigs =
+          resolveEntitlementsByConfig(objects, pbxParents, iosDir);
+      // The App Group is a wiring-time choice — the reference host and real
+      // consumers personalize it (the wiring script substitutes their own).
+      // What makes the integration correct is CONSISTENCY on the real data
+      // path: Info.plist declares what the app-side plugin reads, the wired
+      // widget swift hardcodes what the extension reads, and the entitlements
+      // of both targets must grant that one group. The generated
+      // App.entitlements template only names the default.
       final appEntitlementsText =
           _read(File('${genDir.path}/native/ios/App.entitlements')) ?? '';
       final groupMatch = RegExp(
         '<string>(group\\.[^<]+)</string>',
       ).firstMatch(appEntitlementsText);
-      final group = groupMatch?.group(1);
+      final templateGroup = groupMatch?.group(1);
+      final infoPlistForGroup =
+          _read(File('$root/ios/Runner/Info.plist')) ?? '';
+      final group = plistStringValue(
+            infoPlistForGroup,
+            'FlutterNativeWidgetsAppGroup',
+          ) ??
+          templateGroup;
 
       for (final name in pascal) {
         final widgetName = '${name}Widget';
@@ -530,20 +857,24 @@ List<DoctorCheck> doctorChecks({
         );
         final sourcesOnDisk =
             File('$root/ios/$widgetName/$widgetName.swift').existsSync();
+        final compiled = widgetSourcesCompiled(objects, widgetName, iosDir);
         checks.add(
           DoctorCheck(
-            sourcesOnDisk && widgetSourcesCompiled(objects, widgetName),
+            compiled,
             'extension sources at ios/$widgetName/ belong to the target',
             sourcesOnDisk
-                ? '$widgetName.swift exists but is not in the target compile sources (nor a synchronized group) — add it to the $widgetName target'
+                ? '$widgetName.swift exists but the target does not compile it — the project reference is missing, excluded from the target, or resolves to a path that does not exist; add it to the $widgetName target compile sources'
                 : 'copy the generated native/ios/$widgetName folder into ios/ (the wiring script does it)',
           ),
         );
         if (group != null) {
           // Entitlements must be the files the targets are actually configured
           // with — follow CODE_SIGN_ENTITLEMENTS in the project, not
-          // conventional paths that may sit on disk unused.
-          for (final target in ['Runner', widgetName]) {
+          // conventional paths that may sit on disk unused. The host is the
+          // application target the extension embeds into (Runner by
+          // convention), never just any target.
+          final hostName = link.hostTargetName ?? 'Runner';
+          for (final target in [hostName, widgetName]) {
             final configs = entitlementsConfigs[target];
             if (configs == null || configs.isEmpty) {
               checks.add(
@@ -555,12 +886,33 @@ List<DoctorCheck> doctorChecks({
               );
               continue;
             }
-            // Every configuration must resolve to a real file granting the
-            // group — a correct Release does not excuse a broken Debug.
+            // EVERY configuration of the target is enumerated, so dropping
+            // the setting from a single one (Debug, say) is diagnosed by
+            // name — a correct Release never excuses a broken Debug.
             for (final entry in configs.entries) {
-              final rel = entry.value.startsWith('./')
-                  ? entry.value.substring(2)
-                  : entry.value;
+              final resolution = entry.value;
+              if (resolution.status == EntitlementStatus.missing) {
+                checks.add(
+                  DoctorCheck(
+                    false,
+                    '$target (${entry.key}) has CODE_SIGN_ENTITLEMENTS',
+                    'configuration ${entry.key} of $target lacks CODE_SIGN_ENTITLEMENTS (${resolution.detail}) — re-run the ios wiring script or set it in the project',
+                  ),
+                );
+                continue;
+              }
+              if (resolution.status == EntitlementStatus.indeterminate) {
+                checks.add(
+                  DoctorCheck(
+                    false,
+                    '$target (${entry.key}) entitlements are determinable',
+                    'configuration ${entry.key} of $target: ${resolution.detail} — use a literal path so the integration can be verified',
+                  ),
+                );
+                continue;
+              }
+              final raw = resolution.path!;
+              final rel = raw.startsWith('./') ? raw.substring(2) : raw;
               final entText = _read(File('$root/ios/$rel')) ?? '';
               checks.add(
                 DoctorCheck(
@@ -574,15 +926,36 @@ List<DoctorCheck> doctorChecks({
         }
         final infoPlistText =
             _read(File('$root/ios/Runner/Info.plist')) ?? '';
+        final declaredGroup = plistStringValue(
+          infoPlistText,
+          'FlutterNativeWidgetsAppGroup',
+        );
         checks.add(
           DoctorCheck(
-            group != null &&
-                plistStringValue(infoPlistText, 'FlutterNativeWidgetsAppGroup') ==
-                    group,
+            declaredGroup != null && declaredGroup.startsWith('group.'),
             'Info.plist declares FlutterNativeWidgetsAppGroup',
-            'add the FlutterNativeWidgetsAppGroup key with value $group to ios/Runner/Info.plist',
+            'add the FlutterNativeWidgetsAppGroup key with the App Group of both targets (e.g. $templateGroup) to ios/Runner/Info.plist',
           ),
         );
+        // The wired extension reads its own hardcoded group — when it
+        // disagrees with the Info.plist the app and the widget land in
+        // different containers and updates never arrive.
+        if (declaredGroup != null && sourcesOnDisk) {
+          final wiredSwift =
+              _read(File('$root/ios/$widgetName/$widgetName.swift')) ?? '';
+          final wiredGroup = RegExp(
+            'appGroup\\s*=\\s*"(group\\.[^"]+)"',
+          ).firstMatch(wiredSwift)?.group(1);
+          checks.add(
+            DoctorCheck(
+              wiredGroup == declaredGroup,
+              '$widgetName.swift appGroup matches Info.plist ($declaredGroup)',
+              wiredGroup == null
+                  ? 'the wired $widgetName.swift declares no appGroup — copy the generated file again and personalize the group consistently'
+                  : 'the wired extension uses $wiredGroup but the app reads $declaredGroup — personalize BOTH to the same App Group',
+            ),
+          );
+        }
         checks.add(
           DoctorCheck(
             plistStringValue(
@@ -652,4 +1025,180 @@ List<String> preflightConflicts(
     }
   }
   return conflicts;
+}
+
+// --- file destination identity and safe plan writing (create) ---
+
+final Map<String, bool> _caseInsensitiveCache = {};
+
+/// Whether the volume containing [dir] ignores case in file names. Probed
+/// once per directory by creating a probe file and looking it up with a
+/// differently-cased name — APFS is case-insensitive by default on macOS but
+/// not always, so this must be measured, never assumed.
+bool volumeIgnoresCase(String dir) {
+  return _caseInsensitiveCache.putIfAbsent(dir, () {
+    Directory? probeDir;
+    try {
+      // An exclusive temp directory: nothing inside it can belong to the
+      // consumer, so the probe can never overwrite or delete a foreign file.
+      probeDir = Directory(dir).createTempSync('.fnw_probe_');
+      File('${probeDir.path}/probe').writeAsStringSync('');
+      return File('${probeDir.path}/PROBE').existsSync();
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        probeDir?.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  });
+}
+
+/// Canonical identity of a destination path: absolute, `.`/`..` segments
+/// resolved lexically, symlinked existing ancestors resolved, and case
+/// folded when the volume ignores case. Two destinations with the same
+/// canonical identity are the same file, even spelled differently.
+String canonicalDestination(String path) {
+  final abs = File(path).absolute.path;
+  final segments = <String>[];
+  for (final seg in abs.split('/')) {
+    if (seg.isEmpty || seg == '.') continue;
+    if (seg == '..') {
+      if (segments.isNotEmpty) segments.removeLast();
+      continue;
+    }
+    segments.add(seg);
+  }
+  var normalized = '/${segments.join('/')}';
+  // Resolve symlinks of the deepest existing ancestor so aliases through
+  // links collapse to the real location.
+  var cursor = normalized;
+  final tail = <String>[];
+  while (cursor != '/' &&
+      FileSystemEntity.typeSync(cursor) == FileSystemEntityType.notFound) {
+    tail.insert(0, cursor.split('/').last);
+    cursor = cursor.substring(0, cursor.lastIndexOf('/'));
+    if (cursor.isEmpty) cursor = '/';
+  }
+  try {
+    final resolved = FileSystemEntity.typeSync(cursor) !=
+            FileSystemEntityType.notFound
+        ? File(cursor).resolveSymbolicLinksSync()
+        : cursor;
+    normalized = tail.isEmpty ? resolved : '$resolved/${tail.join('/')}';
+  } catch (_) {
+    // keep lexical normalization
+  }
+  final parent = normalized.substring(0, normalized.lastIndexOf('/'));
+  final probeDir = FileSystemEntity.typeSync(parent) ==
+          FileSystemEntityType.directory
+      ? parent
+      : (cursor != '/' ? cursor : '/');
+  if (FileSystemEntity.typeSync(probeDir) == FileSystemEntityType.directory &&
+      volumeIgnoresCase(probeDir)) {
+    normalized = normalized.toLowerCase();
+  }
+  return normalized;
+}
+
+/// Outcome of writing a content plan with full rollback support.
+final class PlanWriteResult {
+  const PlanWriteResult({this.error, this.rollbackErrors = const []});
+  final String? error;
+  final List<String> rollbackErrors;
+  bool get ok => error == null;
+}
+
+/// Writes [plan] (path -> content) preserving bytes and permissions exactly:
+/// files whose content already matches are never touched; replaced files are
+/// restored byte-exactly with their original permission bits on rollback;
+/// protected files with different content cause the operation to fail.
+/// Directories created along the way are removed again on rollback, but only
+/// when empty. Rollback errors are collected, never thrown — the original
+/// diagnostic is never lost.
+PlanWriteResult writePlanWithRollback(Map<String, String> plan) {
+  final createdFiles = <File>[];
+  final replaced = <File, (List<int>, int)>{};
+  final createdDirs = <Directory>[];
+  final errors = <String>[];
+  // Preflight: a protected (read-only) file with different content is never
+  // forced — not even with the caller's force flag. Abort before touching
+  // anything, original bytes and permissions untouched.
+  for (final entry in plan.entries) {
+    final file = File(entry.key);
+    if (!file.existsSync()) continue;
+    final existing = file.readAsBytesSync();
+    if (_bytesEqual(existing, utf8.encode(entry.value))) continue;
+    if (file.statSync().mode & 0x80 == 0) {
+      return PlanWriteResult(
+        error: '${entry.key} is read-only and its content differs — not '
+            'overwriting a protected file. Make it writable yourself if you '
+            'really want it regenerated.',
+      );
+    }
+  }
+  try {
+    for (final entry in plan.entries) {
+      final file = File(entry.key);
+      final missing = <Directory>[];
+      var cursor = file.parent;
+      while (cursor.path != '/' && !cursor.existsSync()) {
+        missing.insert(0, cursor);
+        cursor = cursor.parent;
+      }
+      file.parent.createSync(recursive: true);
+      for (final dir in missing) {
+        if (!createdDirs.any((d) => d.path == dir.path)) createdDirs.add(dir);
+      }
+      final content = utf8.encode(entry.value);
+      if (file.existsSync()) {
+        final existing = file.readAsBytesSync();
+        if (_bytesEqual(existing, content)) continue; // identical: untouched
+        final stat = file.statSync();
+        replaced[file] = (existing, stat.mode);
+        file.writeAsBytesSync(content);
+      } else {
+        file.writeAsBytesSync(content);
+        createdFiles.add(file);
+      }
+    }
+    return const PlanWriteResult();
+  } catch (e) {
+    errors.add('$e');
+  }
+  final rollbackErrors = <String>[];
+  for (final file in createdFiles) {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } catch (e) {
+      rollbackErrors.add('could not remove ${file.path}: $e');
+    }
+  }
+  for (final entry in replaced.entries) {
+    try {
+      entry.key.writeAsBytesSync(entry.value.$1);
+    } catch (e) {
+      rollbackErrors.add('could not restore ${entry.key.path}: $e');
+    }
+  }
+  // Clean up directories this write created, deepest first, only when empty.
+  for (final dir in createdDirs.reversed) {
+    try {
+      if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+    } catch (e) {
+      rollbackErrors.add('could not clean up ${dir.path}: $e');
+    }
+  }
+  return PlanWriteResult(
+    error: errors.isEmpty ? null : errors.first,
+    rollbackErrors: rollbackErrors,
+  );
+}
+
+bool _bytesEqual(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

@@ -193,8 +193,7 @@ void main(List<String> args) {
     // contents to the same file.
     final seen = <String, String>{};
     for (final entry in planEntries) {
-      final norm =
-          File(entry.key).absolute.path.replaceAll(RegExp('/+'), '/');
+      final norm = canonicalDestination(entry.key);
       final first = seen[norm];
       if (first != null) {
         stderr.writeln(
@@ -211,6 +210,21 @@ void main(List<String> args) {
         );
         exit(1);
       }
+      // A file anywhere in the parent chain blocks the write — fail before
+      // touching the tree.
+      var parentCursor = File(entry.key).parent;
+      while (parentCursor.path != '/' && parentCursor.path != '.') {
+        final type = FileSystemEntity.typeSync(parentCursor.path);
+        if (type == FileSystemEntityType.file) {
+          stderr.writeln(
+            'fnw create: ${parentCursor.path} is a file where a directory is '
+            'needed — nothing written.',
+          );
+          exit(1);
+        }
+        if (type == FileSystemEntityType.directory) break;
+        parentCursor = parentCursor.parent;
+      }
     }
     final plan = Map.fromEntries(planEntries);
     final conflicts = preflightConflicts(
@@ -226,29 +240,17 @@ void main(List<String> args) {
       }
       exit(1);
     }
-    // Everything planned and clear: write it all now. If any write fails,
-    // roll back — delete what we created and restore what we replaced — so a
-    // failed create never leaves the tree half-written.
-    final created = <File>[];
-    final replaced = <File, String>{};
-    try {
-      for (final entry in plan.entries) {
-        final file = File(entry.key);
-        if (file.existsSync()) {
-          replaced[file] = file.readAsStringSync();
-        }
-        file.parent.createSync(recursive: true);
-        file.writeAsStringSync(entry.value);
-        if (!replaced.containsKey(file)) created.add(file);
+    // Everything planned and clear: write it all now with full rollback —
+    // identical contents are never touched, replaced files keep their exact
+    // bytes and permissions, and a failure restores the tree as it was.
+    final write = writePlanWithRollback(plan);
+    if (!write.ok) {
+      stderr.writeln(
+        'fnw create: write failed (${write.error}) — rolled back, nothing changed.',
+      );
+      for (final rb in write.rollbackErrors) {
+        stderr.writeln('  rollback warning: $rb');
       }
-    } catch (e) {
-      for (final file in created) {
-        if (file.existsSync()) file.deleteSync();
-      }
-      for (final entry in replaced.entries) {
-        entry.key.writeAsStringSync(entry.value);
-      }
-      stderr.writeln('fnw create: write failed ($e) — rolled back, nothing changed.');
       exit(1);
     }
     stdout.writeln('fnw: wrote $path');
