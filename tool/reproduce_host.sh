@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# reproduce_host.sh — ejemplo reproducible de Flutter Native Widgets 0.1.0.
+#
+# Monta una app host Flutter temporal FUERA del repositorio, genera con la
+# CLI fnw el IR, el controlador Dart tipado y las fuentes nativas, y deja el
+# host listo para compilar y probar el contador de pantalla de inicio.
+#
+# Uso:
+#   tool/reproduce_host.sh [--build] [directorio-host]
+#     --build   intenta `flutter build apk --debug` (Android SDK presente)
+#               e `flutter build ios` solo si hay Xcode completo.
+#     directorio-host  destino del host temporal (por defecto mktemp -d).
+#
+# Verificación en esta máquina: creación del host, generación determinista,
+# pub get, dart analyze y flutter test del host. La compilación y la prueba
+# E2E del widget siguen qa/e2e/ en una máquina con las toolchains.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD=0
+if [ "${1:-}" = "--build" ]; then BUILD=1; shift; fi
+HOST_DIR="${1:-$(mktemp -d)/fnw_counter_host}"
+APP_GROUP="group.dev.openbot.fnwCounterHost"
+ANDROID_PKG="dev.openbot.fnwexample.fnw_counter_host"
+
+echo "== Host temporal: $HOST_DIR"
+if [ -e "$HOST_DIR" ]; then echo "error: $HOST_DIR ya existe" >&2; exit 2; fi
+
+echo "== flutter create"
+flutter create --org dev.openbot.fnwexample --project-name fnw_counter_host \
+  --platforms android,ios "$HOST_DIR" >/dev/null
+
+echo "== pubspec del host (dependencia path al plugin + material_ui)"
+cat > "$HOST_DIR/pubspec.yaml" <<PUBSPEC
+name: fnw_counter_host
+description: Host temporal reproducible del contador flutter_native_widgets 0.1.0.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  flutter_native_widgets:
+    path: $REPO_ROOT
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+PUBSPEC
+
+echo "== fuentes Dart del ejemplo"
+cp "$REPO_ROOT/example/lib/main.dart" "$HOST_DIR/lib/main.dart"
+cp "$REPO_ROOT/example/lib/counter_widget_definition.dart" "$HOST_DIR/lib/counter_widget_definition.dart"
+mkdir -p "$HOST_DIR/test" "$HOST_DIR/integration_test"
+cp "$REPO_ROOT/example/test/widget_test.dart" "$HOST_DIR/test/widget_test.dart"
+cp "$REPO_ROOT/example/integration_test/plugin_integration_test.dart" "$HOST_DIR/integration_test/plugin_integration_test.dart"
+# En el repo son plantillas con imports relativos (agnósticas del host); en el
+# host se reescriben a package-imports para un análisis sin infos.
+sed -i '' "s|import '../lib/main.dart';|import 'package:fnw_counter_host/main.dart';|" "$HOST_DIR/test/widget_test.dart"
+sed -i '' "s|import '../lib/generated/counter_controller.dart';|import 'package:fnw_counter_host/generated/counter_controller.dart';|" "$HOST_DIR/integration_test/plugin_integration_test.dart"
+
+echo "== fnw generate (IR + controlador tipado + fuentes nativas)"
+(cd "$REPO_ROOT" && dart run bin/fnw.dart generate "$HOST_DIR/lib/counter_widget_definition.dart" \
+  --app-group "$APP_GROUP" --android-package "$ANDROID_PKG")
+
+NATIVE_DIR="$HOST_DIR/lib/generated/native"
+
+echo "== integrando fuentes nativas Android en el host"
+cp -R "$NATIVE_DIR/android/app/src/main/kotlin/"* "$HOST_DIR/android/app/src/main/kotlin/"
+cp -R "$NATIVE_DIR/android/app/src/main/res/"* "$HOST_DIR/android/app/src/main/res/"
+python3 - "$HOST_DIR" <<PYX
+import re, sys
+host = sys.argv[1]
+manifest = f"{host}/android/app/src/main/AndroidManifest.xml"
+snippet = open(f"{host}/lib/generated/native/android/AndroidManifest.snippet.xml").read()
+# De la etiqueta generada nos interesan solo el receiver y el meta-data.
+body = re.sub(r"<!--.*?-->", "", snippet, flags=re.DOTALL).strip()
+text = open(manifest).read()
+if "APPWIDGET_UPDATE" not in text:
+    indented = "\n".join("    " + line for line in body.splitlines())
+    text = text.replace("</application>", indented + "\n    </application>")
+    open(manifest, "w").write(text)
+gradle = f"{host}/android/app/build.gradle.kts"
+dep = open(f"{host}/lib/generated/native/android/build.gradle.snippet.kts").read()
+line = next(l.strip() for l in dep.splitlines() if l.strip().startswith("implementation"))
+text = open(gradle).read()
+if "glance-appwidget" not in text:
+    if "dependencies" in text:
+        text = re.sub(r"dependencies\s*\{", lambda m: m.group(0) + "\n    " + line, text, count=1)
+    else:
+        text += "\ndependencies {\n    " + line + "\n}\n"
+    open(gradle, "w").write(text)
+print("snippets Android aplicados")
+PYX
+
+echo "== copiando fuentes nativas iOS al host"
+mkdir -p "$HOST_DIR/ios/CounterWidget"
+cp "$NATIVE_DIR/ios/CounterWidget/"* "$HOST_DIR/ios/CounterWidget/"
+cp "$NATIVE_DIR/ios/App.entitlements" "$HOST_DIR/ios/App.entitlements"
+# El wiring del target Xcode (App Group, fases, embed) lo automatiza
+# tool/ios_add_counter_widget.rb adaptado al host, o los pasos de
+# generated/native/ios/INTEGRATION.md en la máquina con Xcode.
+
+echo "== verificación del host: pub get, analyze, test"
+(cd "$HOST_DIR" && flutter pub get >/dev/null && dart analyze && flutter test)
+
+if [ "$BUILD" = "1" ]; then
+  if ! command -v java >/dev/null 2>&1 && [ -z "${JAVA_HOME:-}" ]; then
+    echo "aviso: Gradle necesita un JDK 17+ (JAVA_HOME o java en PATH);"
+    echo "       sin él se omite la compilación del APK."
+  elif ls "$HOME/Library/Android/sdk/platform-tools/adb" >/dev/null 2>&1; then
+    echo "== flutter build apk --debug"
+    (cd "$HOST_DIR" && flutter build apk --debug)
+  fi
+  if xcodebuild -version >/dev/null 2>&1; then
+    echo "== flutter build ios --no-codesign"
+    (cd "$HOST_DIR" && flutter build ios --no-codesign)
+  else
+    echo "aviso: sin Xcode completo no se compila iOS en esta máquina."
+    echo "       En la máquina con Xcode: añadir el target de extensión WidgetKit"
+    echo "       con el App Group $APP_GROUP siguiendo qa/e2e/ios_widgetkit_counter.md"
+  fi
+fi
+
+echo
+echo "HOST LISTO: $HOST_DIR"
+echo "  - app Flutter: flutter run (en la máquina con toolchain)"
+echo "  - E2E del widget: qa/e2e/ del repo"

@@ -21,6 +21,9 @@ executables:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
+  material_ui: ^1.1.0
   flutter_lints: ^6.0.0
   pigeon: ^29.0.1
 

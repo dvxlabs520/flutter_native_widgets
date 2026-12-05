@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_native_widgets_example/main.dart';
+import '../lib/main.dart';
 
 void main() {
   testWidgets('Counter starts at zero', (WidgetTester tester) async {

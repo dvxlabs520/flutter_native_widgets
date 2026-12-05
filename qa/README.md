@@ -20,6 +20,12 @@ cd qa
 ./run_definition_checks.sh
 ```
 
+Tras la consolidación de manifiestos, `qa/` ya no tiene `pubspec.yaml`
+propio: los archivos se analizan en el contexto del paquete raíz. El caso
+inválido está excluido del análisis global en `analysis_options.yaml` y se
+analiza de forma explícita desde el script, que sigue produciendo el
+diagnóstico `undefined_getter` esperado.
+
 Esperado: el caso válido analiza sin errores; el inválido falla con un diagnóstico que nombra `valorActual` (`undefined_getter`).
 
 ## Ejecutar las pruebas E2E

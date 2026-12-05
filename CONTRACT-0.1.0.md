@@ -50,10 +50,18 @@ Dos niveles, misma clase de diagnóstico (campo + causa):
 
 ## IR — entrada de los generadores nativos
 
-`fnw generate <file>` escribe `<base>.ir.json` (base = último segmento del
-id) por cada definición, más `<base>_controller.dart`. Schema:
-`contract/widget-ir.schema.json`. Repetir la generación con la misma
-entrada produce los mismos bytes (determinista).
+`fnw generate <file>` escribe, por cada definición y junto al archivo de
+declaración bajo `generated/`:
+
+- `<base>.ir.json` (base = último segmento del id): el IR de abajo. Schema:
+  `contract/widget-ir.schema.json`.
+- `<base>_controller.dart`: el controlador Dart tipado.
+- `native/`: las fuentes Swift/Kotlin para WidgetKit y Glance, emitidas por
+  `lib/src/compiler/native_emit.dart` (módulo de Integración nativa) con la
+  configuración del host (`--app-group`, `--android-package`).
+
+Repetir la generación con la misma entrada produce los mismos bytes
+(determinista).
 
 ```json
 {
@@ -103,6 +111,10 @@ final stored = await counterController.read(); // null si el almacén está vac�
 
 `CounterWidgets.update` persiste y solicita el refresco;
 `CounterWidgets.read` lee el persistido (null si vacío).
+
+Subconjunto nativo 0.1.0: los generadores emiten los nodos `column`, `row`,
+`text`, `spacer` y `padding`; `button` (validado en el IR para futuras
+versiones) hace fallar la generación con `ArgumentError` explícito.
 
 ## Qué NO cubre 0.1.0
 

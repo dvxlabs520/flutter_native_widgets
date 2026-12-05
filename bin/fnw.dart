@@ -6,7 +6,8 @@
 /// `analyze` statically reads a declaration file and prints diagnostics for
 /// unknown field references, bad parameters and range problems.
 /// `generate` writes, per declared widget, `<base>.ir.json` (the contract for
-/// the native generators) and `<base>_controller.dart` (typed Dart API).
+/// the native generators), `<base>_controller.dart` (typed Dart API) and the
+/// native WidgetKit/Glance sources under `native/`.
 library;
 
 import 'dart:io';
@@ -14,6 +15,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:flutter_native_widgets/src/compiler/emit.dart';
 import 'package:flutter_native_widgets/src/compiler/extract.dart';
+import 'package:flutter_native_widgets/src/compiler/native_emit.dart';
 import 'package:flutter_native_widgets/src/compiler/validate.dart';
 
 void main(List<String> args) {
@@ -21,11 +23,23 @@ void main(List<String> args) {
     ..addCommand('analyze')
     ..addCommand(
       'generate',
-      ArgParser()..addOption(
-        'out',
-        abbr: 'o',
-        help: 'Output directory (default: [file dir]/generated).',
-      ),
+      ArgParser()
+        ..addOption(
+          'out',
+          abbr: 'o',
+          help: 'Output directory (default: [file dir]/generated).',
+        )
+        ..addOption(
+          'app-group',
+          help:
+              'iOS App Group shared by the host app and the widget extension.',
+          defaultsTo: 'group.flutter_native_widgets',
+        )
+        ..addOption(
+          'android-package',
+          help: 'applicationId package of the host app, used for the Kotlin sources.',
+          defaultsTo: 'com.example.widgets',
+        ),
     )
     ..addFlag('help', abbr: 'h', negatable: false);
 
@@ -77,13 +91,25 @@ void main(List<String> args) {
     command['out'] as String? ?? '${file.parent.path}/generated',
   );
   outDir.createSync(recursive: true);
+  final appGroup = command['app-group'] as String;
+  final androidPackage = command['android-package'] as String;
   for (final w in result.widgets) {
     final base = irBaseName(w.ir.id);
     File('${outDir.path}/$base.ir.json').writeAsStringSync(emitIrJson(w.ir));
     File('${outDir.path}/${base}_controller.dart')
         .writeAsStringSync(emitCounterController(w.ir));
+    var count = 2;
+    for (final source in [
+      ...emitSwiftSources(w.ir, appGroup: appGroup),
+      ...emitKotlinSources(w.ir, packageName: androidPackage),
+    ]) {
+      final target = File('${outDir.path}/native/${source.relativePath}');
+      target.parent.createSync(recursive: true);
+      target.writeAsStringSync(source.content);
+      count++;
+    }
     stdout.writeln(
-      'fnw: generated ${outDir.path}/$base.ir.json and ${base}_controller.dart',
+      'fnw: generated $count files in ${outDir.path} ($base.ir.json, ${base}_controller.dart, native/)',
     );
   }
 }

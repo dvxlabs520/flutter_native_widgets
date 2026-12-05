@@ -1,7 +1,0 @@
-name: flutter_native_widgets_qa
-description: Casos de prueba QA para Flutter Native Widgets 0.1.0 (definiciones Dart y validaciones del contrato del hito 1).
-publish_to: none
-version: 0.1.0
-
-environment:
-  sdk: ">=3.0.0 <4.0.0"

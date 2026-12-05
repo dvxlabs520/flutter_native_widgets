@@ -1,17 +1,26 @@
-# flutter_native_widgets_example
+# example/ — contador 0.1.0
 
-Demonstrates how to use the flutter_native_widgets plugin.
+Contenido del ejemplo de Flutter Native Widgets. Tras la consolidación de
+manifiestos este directorio ya no es un paquete propio: sus fuentes son
+plantillas que `tool/reproduce_host.sh` copia a un host Flutter temporal
+fuera del repositorio, donde se analizan, compilan y prueban.
 
-## Getting Started
+| Ruta | Qué es |
+|---|---|
+| `lib/counter_widget_definition.dart` | declaración canónica del contador |
+| `lib/main.dart` | app Flutter que usa el controlador tipado generado |
+| `lib/generated/` | salida de `fnw generate` (IR + controlador) |
+| `test/widget_test.dart` | prueba de widgets (plantilla, imports relativos a propósito) |
+| `integration_test/` | prueba de integración del puente nativo (plantilla) |
+| `android/`, `ios/` | scaffold de referencia del wiring nativo (Glance/WidgetKit) |
 
-This project is a starting point for a Flutter application.
+## Ejecutar
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+# desde la raíz del repo
+tool/reproduce_host.sh            # host temporal verificado con analyze+test
+tool/reproduce_host.sh --build    # además intenta compilar el APK
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+La prueba E2E del widget (valor inicial, 0→1→2, persistencia) sigue
+`qa/e2e/` en una máquina con las toolchains de iOS/Android.
