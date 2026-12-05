@@ -12,16 +12,13 @@ import 'order_preparation.dart';
 /// fija el id, el rango y el valor inicial del progreso del pedido.
 const orderController = OrderWidgetController();
 
-/// URL del servidor local de ejemplo. En emulador Android, `10.0.2.2` alcanza
-/// el localhost del Mac. Sobrescribible con:
-/// `--dart-define=ORDER_SERVER_URL=http://<host>:<port>`
-final serverUrl =
-    const String.fromEnvironment(
-      'ORDER_SERVER_URL',
-      defaultValue: '',
-    ).isNotEmpty
-    ? const String.fromEnvironment('ORDER_SERVER_URL')
-    : (Platform.isAndroid ? 'http://10.0.2.2:8737' : 'http://localhost:8737');
+/// Integración HTTP OPTATIVA: la demo es autónoma y no necesita servidor.
+/// Solo si se compila con `--dart-define=ORDER_SERVER_URL=http://<host>:<port>`
+/// la app sincroniza además contra ese endpoint explícito (ver README).
+const serverUrl = String.fromEnvironment('ORDER_SERVER_URL', defaultValue: '');
+
+/// true solo cuando la integración HTTP se configuró explícitamente.
+final serverConfigured = serverUrl.isNotEmpty;
 
 final class BridgeIntStore implements IntStore {
   const BridgeIntStore();
@@ -70,7 +67,8 @@ final class FileOrderCache implements OrderCache {
       (await _file).writeAsString(json, flush: true);
 }
 
-/// GET /order del servidor local de ejemplo (ver example/order/server/).
+/// GET /order del endpoint configurado explícitamente (integración optativa,
+/// ver example/order/README.md y example/order/server/).
 Future<String> fetchOrder() async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
   try {
@@ -99,27 +97,53 @@ class OrderApp extends StatefulWidget {
 }
 
 class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
+  final cache = FileOrderCache();
   late final OrderPreparation preparation = OrderPreparation(
     widgetController: orderController,
     store: const BridgeIntStore(),
-    cache: FileOrderCache(),
-    fetcher: fetchOrder,
+    cache: cache,
+    fetcher: serverConfigured ? fetchOrder : null,
   );
   String? error;
   bool refreshing = false;
+
+  /// La UI queda protegida hasta completar restore/semilla: tocar enseguida
+  /// no puede operar sobre el pedido v0 ni saltar el guarda de restauración.
+  bool ready = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(preparation.restore().then((_) => refresh()));
+    unawaited(() async {
+      // Modo autónomo (sin endpoint configurado): en la primera ejecución —
+      // sin caché previa — siembra el pedido de muestra versionado, progreso
+      // 2/6 visible desde el arranque, por la misma ruta de sincronización y
+      // controlador. Con caché existente no siembra: se conserva el último
+      // pedido conocido y la acción de muestra sigue funcionando porque su
+      // versión se deriva de la restaurada. En modo HTTP explícito no hay
+      // siembra ni muestra: la semántica es la original del servidor.
+      final firstRun = await cache.read() == null;
+      await preparation.restore();
+      if (!serverConfigured && firstRun) {
+        await preparation.applySampleSeed();
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() => ready = true);
+      if (serverConfigured) {
+        await refresh();
+      }
+    }());
     preparation.addListener(_onChange);
   }
 
-  /// Al reanudar la app se recarga el pedido del servidor de ejemplo.
+  /// Al reanudar la app se recarga el pedido — solo con la integración HTTP
+  /// explícitamente configurada; la demo autónoma no necesita red.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && serverConfigured) {
       refresh();
     }
   }
@@ -127,6 +151,9 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
   Future<void> refresh() async {
     setState(() => refreshing = true);
     final result = await preparation.refresh();
+    if (!mounted) {
+      return;
+    }
     setState(() {
       refreshing = false;
       switch (result) {
@@ -144,7 +171,11 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
     });
   }
 
-  void _onChange() => setState(() {});
+  void _onChange() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
 
   @override
   void dispose() {
@@ -157,6 +188,10 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
   void _run(Future<void> Function() op) {
     setState(() => error = null);
     op().catchError((Object e) {
+      // la operación puede completar con la pantalla ya cerrada
+      if (!mounted) {
+        return;
+      }
       setState(() => error = e is StateError ? e.message : '$e');
     });
   }
@@ -169,53 +204,76 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
         appBar: AppBar(
           title: const Text('Preparar pedido'),
           actions: [
-            IconButton(
-              key: const Key('refresh'),
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Recargar pedido del servidor de ejemplo',
-              onPressed: refresh,
-            ),
+            if (serverConfigured)
+              IconButton(
+                key: const Key('refresh'),
+                icon: const Icon(Icons.refresh),
+                tooltip: 'Recargar pedido del servidor configurado',
+                onPressed: ready ? refresh : null,
+              ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              '${preparation.total}/${preparation.totalUnits} preparado',
-              key: const Key('progress'),
-              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              'pedido v${preparation.order.version}',
-              key: const Key('order-version'),
-            ),
-            if (refreshing) const LinearProgressIndicator(),
-            if (preparation.complete)
-              const Card(
-                color: Color(0xFF2E7D32),
-                child: Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text(
-                    'Listo: pedido completo',
-                    key: Key('ready'),
-                    style: TextStyle(color: Color(0xFFFFFFFF), fontSize: 18),
+        body: !ready
+            ? const Center(
+                child: CircularProgressIndicator(key: Key('loading')),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    '${preparation.total}/${preparation.totalUnits} preparado',
+                    key: const Key('progress'),
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
+                  Text(
+                    'pedido v${preparation.order.version}',
+                    key: const Key('order-version'),
+                  ),
+                  const SizedBox(height: 8),
+                  if (!serverConfigured)
+                    ElevatedButton.icon(
+                      key: const Key('sample-update'),
+                      icon: const Icon(Icons.system_update_alt),
+                      label: const Text(
+                        'Aplicar actualización de muestra (4/6)',
+                      ),
+                      onPressed: () => _run(() async {
+                        await preparation.applySampleUpdate();
+                      }),
+                    ),
+                  if (refreshing) const LinearProgressIndicator(),
+                  if (preparation.complete)
+                    const Card(
+                      color: Color(0xFF2E7D32),
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          'Listo: pedido completo',
+                          key: Key('ready'),
+                          style: TextStyle(
+                            color: Color(0xFFFFFFFF),
+                            fontSize: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        error!,
+                        key: const Key('error'),
+                        style: const TextStyle(color: Color(0xFFB00020)),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < preparation.order.lines.length; i++)
+                    _lineTile(i),
+                ],
               ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  error!,
-                  key: const Key('error'),
-                  style: const TextStyle(color: Color(0xFFB00020)),
-                ),
-              ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < preparation.order.lines.length; i++)
-              _lineTile(i),
-          ],
-        ),
       ),
     );
   }

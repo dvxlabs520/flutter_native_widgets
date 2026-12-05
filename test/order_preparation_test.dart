@@ -442,4 +442,127 @@ void main() {
       },
     );
   });
+
+  group('demo autónoma de muestra (sin servidor)', () {
+    test(
+      'primera ejecución: la siembra deja 2/6 por la ruta de sincronización',
+      () async {
+        // arranque de la app sin caché previa: restore + applySampleSeed
+        await preparation.restore();
+        final result = await preparation.applySampleSeed();
+        expect(result, OrderSyncResult.applied);
+        expect(preparation.total, 2);
+        expect(preparation.preparedAt(0), 1);
+        expect(preparation.preparedAt(1), 0);
+        expect(preparation.preparedAt(2), 1);
+        expect(preparation.order.version, 1);
+        // el controlador generado queda actualizado: el widget muestra 2/6
+        expect(await const OrderWidgetController().read(), 2);
+      },
+    );
+
+    test(
+      'acción de muestra: 2/6 → 4/6 sin preparar localmente, versión derivada',
+      () async {
+        await preparation.restore();
+        await preparation.applySampleSeed();
+        final result = await preparation.applySampleUpdate();
+        expect(result, OrderSyncResult.applied);
+        expect(preparation.order.version, 2);
+        expect(preparation.preparedAt(0), 2);
+        expect(preparation.preparedAt(1), 0);
+        expect(preparation.preparedAt(2), 2);
+        expect(preparation.total, 4);
+        // el controlador generado lee exactamente lo que verá el widget: 4/6
+        expect(await const OrderWidgetController().read(), 4);
+        expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
+        expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
+        // persistió la versión aplicada en la caché
+        expect(cache.content, contains('"version":2'));
+      },
+    );
+
+    test(
+      'la acción funciona sobre una instalación con versión remota alta',
+      () async {
+        // APK anterior del usuario: caché v50 con líneas ajenas al demo.
+        // Sin desinstalar ni borrar datos, la acción deriva v51 y converge
+        // al juego de muestra canónico.
+        cache.content =
+            '{"version": 50, "lines": [{"id": "x9", "title": "ajeno", "quantity": 9}]}';
+        await preparation.restore();
+        expect(preparation.order.version, 50);
+        final result = await preparation.applySampleUpdate();
+        expect(result, OrderSyncResult.applied);
+        expect(preparation.order.version, 51);
+        expect(preparation.order.lines.map((l) => l.id), ['l1', 'l2', 'l3']);
+        expect(preparation.total, 4);
+        expect(await const OrderWidgetController().read(), 4);
+      },
+    );
+
+    test(
+      'la actualización de muestra es determinista: el progreso remoto corrige ediciones locales',
+      () async {
+        await preparation.restore();
+        await preparation.applySampleSeed();
+        await preparation.correct(0); // l1 1→0 local
+        await preparation.prepare(1); // l2 0→1 local
+        expect(preparation.total, 2);
+        await preparation.applySampleUpdate();
+        expect(preparation.preparedAt(0), 2); // la muestra gana en su línea
+        expect(preparation.preparedAt(1), 0); // prepared explícito 0
+        expect(preparation.preparedAt(2), 2);
+        expect(preparation.total, 4);
+      },
+    );
+
+    test(
+      'recorrido tras reinicio: la muestra aplicada se conserva al reabrir',
+      () async {
+        await preparation.restore();
+        await preparation.applySampleSeed();
+        await preparation.applySampleUpdate();
+        expect(preparation.total, 4);
+        // “cierra” y “reabre”: nueva instancia sobre el mismo puente y caché
+        final reopened = build(bridge, cache);
+        await reopened.restore();
+        expect(reopened.order.version, 2);
+        expect(reopened.preparedAt(0), 2);
+        expect(reopened.preparedAt(1), 0);
+        expect(reopened.preparedAt(2), 2);
+        expect(reopened.total, 4);
+        expect(await const OrderWidgetController().read(), 4);
+      },
+    );
+
+    test(
+      'sin endpoint configurado no hay red y la demo funciona offline',
+      () async {
+        // build() sin fetcher: refresh es networkError sin tocar nada y la
+        // acción de muestra no lo necesita.
+        await preparation.restore();
+        expect(await preparation.refresh(), OrderSyncResult.networkError);
+        expect(preparation.total, 0); // intacto, sin escrituras espurias
+        expect(await preparation.applySampleUpdate(), OrderSyncResult.applied);
+        expect(preparation.total, 4);
+      },
+    );
+
+    test(
+      'la siembra nunca retrocede un pedido más nuevo restaurado',
+      () async {
+        // reinstalación con caché: aunque main.dart no siembra en ese caso,
+        // la propia operación es inocua sobre una versión mayor
+        cache.content =
+            '{"version": 7, "lines": [{"id": "l1", "title": "t", "quantity": 2, "prepared": 2}]}';
+        await preparation.restore();
+        // una siembra derivada sí aplica (v8) — la guarda de versión manda
+        final result = await preparation.applySampleSeed();
+        expect(result, OrderSyncResult.applied);
+        expect(preparation.order.version, 8);
+        expect(preparation.total, 2); // contenido de siembra 2/6
+      },
+    );
+  });
 }

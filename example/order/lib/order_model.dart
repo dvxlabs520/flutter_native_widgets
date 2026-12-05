@@ -2,6 +2,8 @@
 /// de ejemplo. DATOS DE EJEMPLO: todo el contenido es ficticio.
 library;
 
+import 'dart:convert';
+
 /// Una línea del pedido: [id] estable (la asigna el servidor o el juego de
 /// datos de ejemplo), [title] visible y [quantity] total pedida.
 final class OrderLine {
@@ -67,3 +69,37 @@ const demoOrder = Order(
     OrderLine(id: 'l3', title: 'La sombra del viento (ejemplo)', quantity: 3),
   ],
 );
+
+/// Progreso de muestra por línea para la demo autónoma (sin servidor):
+/// siembra 1+0+1 = 2/6; actualización 2+0+2 = 4/6. Todas las líneas llevan
+/// `prepared` explícito — el resultado es determinista sea cual sea la
+/// edición local previa (el progreso remoto es autoritativo en su línea).
+const _seedPrepared = {'l1': 1, 'l2': 0, 'l3': 1};
+const _updatePrepared = {'l1': 2, 'l2': 0, 'l3': 2};
+
+String _sampleJson(int version, Map<String, int> prepared) => jsonEncode(
+  Order(
+    version: version,
+    lines: [
+      for (final line in demoOrder.lines)
+        OrderLine(
+          id: line.id,
+          title: line.title,
+          quantity: line.quantity,
+          prepared: prepared[line.id] ?? 0,
+        ),
+    ],
+  ).toJson(),
+);
+
+/// Pedido de muestra inicial de la demo autónoma, versionado: el mismo
+/// catálogo de [demoOrder] con el progreso remoto ya avanzado a 2/6. La app
+/// lo aplica en la primera ejecución (sin caché previa) por la misma ruta de
+/// sincronización que una respuesta del servidor.
+String sampleSeedJson(int version) => _sampleJson(version, _seedPrepared);
+
+/// Actualización de muestra de la demo autónoma, versionada: mismo catálogo
+/// con el progreso remoto avanzado a 4/6. Es la «respuesta del servidor»
+/// incorporada: la acción de muestra de la app la aplica por la misma ruta
+/// de sincronización/controlador, sin red, servidor ni herramientas extra.
+String sampleUpdateJson(int version) => _sampleJson(version, _updatePrepared);

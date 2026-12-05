@@ -3,8 +3,12 @@
 ///
 /// - Detalle y progreso persisten en el almacén nativo del plugin y en una
 ///   caché local del último pedido conocido: la app reabre con el detalle.
-/// - [refresh] consulta el servidor local de ejemplo; un fallo de red
-///   conserva íntegro el último estado válido.
+/// - La demo es autónoma: no necesita red, servidor ni herramientas extra.
+///   [applySampleSeed] y [applySampleUpdate] aplican los datos de muestra
+///   versionados (2/6 inicial, 4/6 al pulsar la acción) por la misma ruta de
+///   sincronización/controlador que una respuesta del servidor.
+/// - [refresh] es la integración optativa con un servidor HTTP explícito;
+///   un fallo de red conserva íntegro el último estado válido.
 /// - Toda operación se serializa en cola: ni pulsaciones rápidas ni
 ///   restauración pierden ni duplican unidades.
 library;
@@ -60,10 +64,11 @@ enum OrderSyncResult {
 /// - [correct] resta 1; [StateError] si la línea está a 0.
 /// - [restore] recupera detalle y progreso tras cerrar la app; el agregado
 ///   del widget se recalcula desde las líneas (fuente de verdad).
-/// - [refresh] aplica el pedido del servidor: conserva lo preparado por id
-///   de línea recortando a la nueva cantidad, descarta líneas eliminadas y
-///   estrena las nuevas a 0. Devuelve `true` si aplicó; ante fallo de red o
-///   respuesta inválida devuelve `false` y no toca nada.
+/// - La sincronización aplicada (muestra o servidor) conserva lo preparado
+///   por id de línea recortando a la nueva cantidad, descarta líneas
+///   eliminadas y estrena las nuevas a 0; el `prepared` de una línea es
+///   autoritativo para ella. Ante fallo de red o respuesta inválida no toca
+///   nada.
 final class OrderPreparation extends ChangeNotifier {
   OrderPreparation({
     required OrderWidgetController widgetController,
@@ -85,6 +90,24 @@ final class OrderPreparation extends ChangeNotifier {
 
   bool _restored = false;
   Future<void> _tail = Future.value();
+
+  bool _isDisposed = false;
+
+  /// Operaciones en cola pueden terminar después de que la UI desaparezca:
+  /// las escrituras de persistencia conviene que completen, pero notificar
+  /// a listeners ya desmontados rompería ChangeNotifier.
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_isDisposed) {
+      super.notifyListeners();
+    }
+  }
 
   int get total => prepared.values.fold(0, (a, b) => a + b);
   int get totalUnits => order.lines.fold(0, (a, l) => a + l.quantity);
@@ -158,7 +181,8 @@ final class OrderPreparation extends ChangeNotifier {
     await _persistLine(line.id);
   });
 
-  /// Recarga el pedido desde el servidor de ejemplo. Distingue sincronización
+  /// Integración optativa: recarga el pedido desde el servidor configurado
+  /// explícitamente. Distingue sincronización
   /// correcta sin cambios ([OrderSyncResult.upToDate]) de fallo de red
   /// ([OrderSyncResult.networkError]) y respuesta inválida
   /// ([OrderSyncResult.invalidResponse]); en los casos sin aplicar nada se
@@ -168,6 +192,33 @@ final class OrderPreparation extends ChangeNotifier {
     if (fetcher == null) {
       return OrderSyncResult.networkError;
     }
+    return _syncWith(fetcher);
+  }
+
+  /// Aplica el pedido de muestra inicial (progreso remoto 2/6) por la misma
+  /// ruta de sincronización/controlador. La app lo usa en la primera
+  /// ejecución —sin caché previa— para arrancar la demo autónoma con progreso
+  /// visible; la versión se deriva de la restaurada, así que nunca retrocede
+  /// un pedido más nuevo.
+  Future<OrderSyncResult> applySampleSeed() =>
+      _syncWith(() async => sampleSeedJson(order.version + 1));
+
+  /// Acción de la demo autónoma: aplica la actualización de muestra
+  /// versionada (progreso remoto 4/6, mismo catálogo) exactamente por la
+  /// misma ruta de sincronización/controlador que una respuesta del
+  /// servidor — validación, guarda de versión, persistencia y widget — pero
+  /// sin red, servidor ni configuración alguna. La versión se deriva del
+  /// pedido actual (`version + 1`), de modo que también funciona sobre una
+  /// instalación anterior cuya caché traiga una versión remota alta, sin
+  /// desinstalar ni borrar datos. Es idempotente en contenido.
+  Future<OrderSyncResult> applySampleUpdate() =>
+      _syncWith(() async => sampleUpdateJson(order.version + 1));
+
+  /// Ruta única de sincronización: descarga/datos → validación → guarda de
+  /// versión → aplicación atómica (agregado del widget antes que las líneas)
+  /// → caché. La usan tanto la integración HTTP optativa como las acciones
+  /// de muestra autónomas.
+  Future<OrderSyncResult> _syncWith(OrderFetcher fetcher) async {
     String body;
     try {
       body = await fetcher();
@@ -189,7 +240,7 @@ final class OrderPreparation extends ChangeNotifier {
       if (remote.version <= order.version) {
         return;
       }
-      // Resuelve el progreso por línea: si el servidor trae `prepared` es
+      // Resuelve el progreso por línea: si la respuesta trae `prepared` es
       // autoritativo para esa línea (corrección o avance remoto, p. ej. pasar
       // de 2/6 a 4/6 sin tocar la app); si no, conserva lo preparado local
       // recortado a la nueva cantidad.
