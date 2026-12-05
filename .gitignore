@@ -18,3 +18,6 @@ example/ios/Flutter/flutter_export_environment.sh
 example/ios/.symlinks/
 example/ios/Pods/
 android/local.properties
+
+# Estado local del servidor opcional de demostración
+/example/order/server/order_state.json
