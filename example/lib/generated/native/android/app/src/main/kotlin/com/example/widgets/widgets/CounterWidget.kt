@@ -33,7 +33,7 @@ class CounterWidget : GlanceAppWidget() {
 
     @Composable
     private fun Content(context: Context) {
-        val valueValue = getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.counter", INITIAL_VALUE)
+        val value = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.counter", INITIAL_VALUE)
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -43,7 +43,7 @@ class CounterWidget : GlanceAppWidget() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "$valueValue",
+                text = "$value",
                 style = TextStyle(fontSize = 48.sp, fontWeight = FontWeight.Bold),
             )
             Text(
