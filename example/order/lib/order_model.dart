@@ -9,22 +9,29 @@ final class OrderLine {
     required this.id,
     required this.title,
     required this.quantity,
+    this.prepared,
   });
 
   final String id;
   final String title;
   final int quantity;
 
+  /// Progreso remoto opcional (0..[quantity]): cuando el servidor lo incluye,
+  /// es autoritativo para esta línea al aplicar una versión nueva.
+  final int? prepared;
+
   factory OrderLine.fromJson(Map<String, dynamic> json) => OrderLine(
     id: json['id'] as String,
     title: json['title'] as String,
     quantity: json['quantity'] as int,
+    prepared: (json['prepared'] as int?)?.clamp(0, json['quantity'] as int),
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
     'quantity': quantity,
+    if (prepared != null) 'prepared': prepared,
   };
 }
 

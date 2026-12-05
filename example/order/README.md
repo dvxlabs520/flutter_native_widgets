@@ -53,7 +53,7 @@ de ATS. No se abre cleartext global ni se añade servicio de producción.
 | Endpoint | Método | Payload | Respuesta |
 |---|---|---|---|
 | `/order` | GET | — | `200 {"version": N, "lines": [{"id","title","quantity"}…]}` |
-| `/order` | POST | `{"lines": [{"id"?,"title","quantity": 1..99}…]}` | `200` nuevo estado, `version+1`; `400` si inválido |
+| `/order` | POST | `{"lines": [{"id"?,"title","quantity": 1..99,"prepared"?: 0..quantity}…]}` | `200` nuevo estado, `version+1`; `400` si inválido |
 | `/version` | GET | — | `200 {"version": N}` sondeo ligero |
 
 Ejemplo de control externo (QA):
@@ -89,6 +89,35 @@ versionada del cambio.
   recortado a la nueva cantidad; líneas eliminadas se descartan; líneas nuevas
   arrancan a 0. El agregado del widget se recalcula y persiste en el mismo
   paso, por lo que el widget corresponde exactamente al detalle.
+
+### Progreso remoto (`prepared`) y semántica de conflicto
+
+Cada línea del payload puede incluir `prepared` (entero `0..quantity`,
+validado también por el servidor). Es la vía para mover el progreso desde
+fuera — p. ej. pasar de 2/6 a 4/6 con las mismas 3 líneas:
+
+```sh
+curl -s -X POST http://localhost:8737/order -d '{"lines":[
+  {"id":"l1","title":"El nombre de la rosa (ejemplo)","quantity":2,"prepared":2},
+  {"id":"l2","title":"Cien años de soledad (ejemplo)","quantity":1,"prepared":0},
+  {"id":"l3","title":"La sombra del viento (ejemplo)","quantity":3,"prepared":2}]}'
+# version+1; al reanudar/refrescar la app adopta 4/6 y el widget se actualiza
+# mediante el controlador generado, sin tocar preparar en la app
+```
+
+Semántica de conflicto explícita, por línea, al aplicar una versión **más
+nueva**:
+
+- Línea **con** `prepared` remoto → el valor remoto **gana** (corrección o
+  avance remoto autoritativo), aunque hubiera progreso local distinto.
+- Línea **sin** `prepared` → se conserva el progreso local recortado a la
+  cantidad nueva. El servidor nunca borra trabajo local que no menciona.
+- Validación: si la **suma total** resultante quedara fuera del rango del
+  widget (`0..6`), la respuesta entera se considera inválida y no se aplica
+  nada — mismo resultado que un fallo de red: último estado válido intacto,
+  sin una sola escritura.
+- La edición local posterior manda: tras aplicar, `prepare`/`correct` operan
+  sobre el nuevo estado como siempre.
 - **Fallo de red o respuesta inválida**: nada cambia — se conserva íntegro el
   último estado válido (detalle, progreso y widget) y la app muestra aviso.
 - **Respuestas antiguas, repetidas o concurrentes**: solo se aplica una

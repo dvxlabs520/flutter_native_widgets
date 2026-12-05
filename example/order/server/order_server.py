@@ -6,7 +6,9 @@ Control externo para QA/desarrollo del ejemplo `order` de flutter_native_widgets
 Endpoints:
   GET  /order   -> 200 {"version": N, "lines": [{"id","title","quantity"}...]}
   POST /order   -> reemplaza las líneas; body JSON {"lines": [...]} (los ids
-                   ausentes se generan; quantity entero > 0). Incrementa la
+                   ausentes se generan; quantity entero 1..99; "prepared"
+                   opcional entero 0..quantity — progreso remoto autoritativo
+                   para esa línea, ver example/order/README.md). Incrementa la
                    versión y responde el nuevo estado completo.
   GET  /version -> 200 {"version": N} (sondeo ligero)
   GET  /state   -> igual que /order (alias explícito de evidencia)
@@ -85,6 +87,11 @@ class Handler(BaseHTTPRequestHandler):
                 line["quantity"] = int(line["quantity"])
                 line.setdefault("id", "l%d" % (i + 1))
                 assert line.get("title"), "title requerido"
+                if "prepared" in line:
+                    # progreso remoto opcional: entero dentro de [0, quantity]
+                    assert 0 <= int(line["prepared"]) <= line["quantity"], \
+                        "prepared entero 0..quantity"
+                    line["prepared"] = int(line["prepared"])
         except (ValueError, KeyError, AssertionError, TypeError) as exc:
             self._json(400, {"error": str(exc)})
             return

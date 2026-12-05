@@ -275,5 +275,62 @@ void main() {
       expect(preparation.totalUnits, 2);
       expect(bridge.values['flutter_native_widgets.order'], 0);
     });
+
+    test('progreso remoto preparado se adopta y actualiza el controlador sin edición local', () async {
+      // mismo juego de líneas que el demo, pero el servidor avanza el
+      // progreso: l1 2/2 y l3 2/3 -> total 4/6 sin tocar prepare()
+      const advanced =
+          '{"version": 2, "lines": ['
+          '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 2},'
+          '{"id": "l2", "title": "Cien años de soledad (ejemplo)", "quantity": 1, "prepared": 0},'
+          '{"id": "l3", "title": "La sombra del viento (ejemplo)", "quantity": 3, "prepared": 2}]}';
+      preparation = build(bridge, cache, fetcher: () async => advanced);
+      await preparation.restore();
+      expect(preparation.total, 0);
+      expect(bridge.values['flutter_native_widgets.order'], 0); // restore normaliza el agregado
+      final ok = await preparation.refresh();
+      expect(ok, isTrue);
+      expect(preparation.preparedAt(0), 2);
+      expect(preparation.preparedAt(1), 0);
+      expect(preparation.preparedAt(2), 2);
+      expect(preparation.total, 4);
+      // el controlador público queda actualizado: el widget muestra 4/6
+      expect(bridge.values['flutter_native_widgets.order'], 4);
+      expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
+      expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
+    });
+
+    test('lineas sin prepared remoto conservan el progreso local', () async {
+      const mixed =
+          '{"version": 2, "lines": ['
+          '{"id": "l1", "title": "t", "quantity": 2, "prepared": 2},'
+          '{"id": "l2", "title": "u", "quantity": 1},'
+          '{"id": "l3", "title": "v", "quantity": 3}]}';
+      preparation = build(bridge, cache, fetcher: () async => mixed);
+      await preparation.restore();
+      await preparation.prepare(1); // l2 local = 1
+      await preparation.prepare(2); // l3 local = 1
+      await preparation.refresh();
+      expect(preparation.preparedAt(0), 2); // remoto autoritativo
+      expect(preparation.preparedAt(1), 1); // local conservado
+      expect(preparation.preparedAt(2), 1); // local conservado
+      expect(preparation.total, 4);
+    });
+
+    test('total remoto fuera de rango invalida la respuesta entera', () async {
+      // suma de prepared 7 > max 6 del widget: no se aplica nada
+      const over =
+          '{"version": 2, "lines": ['
+          '{"id": "l1", "title": "t", "quantity": 5, "prepared": 4},'
+          '{"id": "l2", "title": "u", "quantity": 5, "prepared": 3}]}';
+      preparation = build(bridge, cache, fetcher: () async => over);
+      await preparation.restore();
+      await preparation.prepare(0);
+      final before = Map<String, int>.from(bridge.values);
+      expect(await preparation.refresh(), isFalse);
+      expect(preparation.order.version, 0); // estado intacto
+      expect(preparation.preparedAt(0), 1);
+      expect(bridge.values, before); // ni una escritura
+    });
   });
 }

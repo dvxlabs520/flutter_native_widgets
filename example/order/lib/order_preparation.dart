@@ -169,14 +169,28 @@ final class OrderPreparation extends ChangeNotifier {
       if (remote.version <= order.version) {
         return;
       }
-      applied = true;
-      order = remote;
-      // conserva lo preparado por id, recortado a la nueva cantidad
+      // Resuelve el progreso por línea: si el servidor trae `prepared` es
+      // autoritativo para esa línea (corrección o avance remoto, p. ej. pasar
+      // de 2/6 a 4/6 sin tocar la app); si no, conserva lo preparado local
+      // recortado a la nueva cantidad.
       final next = <String, int>{};
       for (final line in remote.lines) {
-        final kept = (prepared[line.id] ?? 0).clamp(0, line.quantity);
-        next[line.id] = kept;
-        await _store.write(_lineKey(line.id), kept);
+        next[line.id] = (line.prepared ?? prepared[line.id] ?? 0).clamp(
+          0,
+          line.quantity,
+        );
+      }
+      final projected = next.values.fold(0, (a, b) => a + b);
+      if (projected < OrderWidgetController.minValue ||
+          projected > OrderWidgetController.maxValue) {
+        // total fuera del rango del widget: respuesta inválida, no se aplica
+        // nada y se conserva íntegro el último estado válido.
+        return;
+      }
+      applied = true;
+      order = remote;
+      for (final line in remote.lines) {
+        await _store.write(_lineKey(line.id), next[line.id]!);
       }
       prepared
         ..clear()
