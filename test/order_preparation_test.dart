@@ -287,7 +287,10 @@ void main() {
       preparation = build(bridge, cache, fetcher: () async => advanced);
       await preparation.restore();
       expect(preparation.total, 0);
-      expect(bridge.values['flutter_native_widgets.order'], 0); // restore normaliza el agregado
+      expect(
+        bridge.values['flutter_native_widgets.order'],
+        0,
+      ); // restore normaliza el agregado
       final ok = await preparation.refresh();
       expect(ok, isTrue);
       expect(preparation.preparedAt(0), 2);
@@ -331,6 +334,48 @@ void main() {
       expect(preparation.order.version, 0); // estado intacto
       expect(preparation.preparedAt(0), 1);
       expect(bridge.values, before); // ni una escritura
+    });
+
+    test('criterio de cierre: POST cambia solo prepared de 2 a 4 con total 6 constante', () async {
+      // v2: pedido completo (2+1+3=6) con progreso remoto 1+0+1 = 2/6
+      const v2 =
+          '{"version": 2, "lines": ['
+          '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 1},'
+          '{"id": "l2", "title": "Cien años de soledad (ejemplo)", "quantity": 1, "prepared": 0},'
+          '{"id": "l3", "title": "La sombra del viento (ejemplo)", "quantity": 3, "prepared": 1}]}';
+      // v3: mismas líneas y cantidades; SOLO cambian las unidades preparadas
+      // a 2+0+2 = 4/6
+      const v3 =
+          '{"version": 3, "lines": ['
+          '{"id": "l1", "title": "El nombre de la rosa (ejemplo)", "quantity": 2, "prepared": 2},'
+          '{"id": "l2", "title": "Cien años de soledad (ejemplo)", "quantity": 1, "prepared": 0},'
+          '{"id": "l3", "title": "La sombra del viento (ejemplo)", "quantity": 3, "prepared": 2}]}';
+      final responses = [v2, v3];
+      preparation = build(
+        bridge,
+        cache,
+        fetcher: () async => responses.removeAt(0),
+      );
+      await preparation.restore();
+
+      // primer refresh: la app adopta 2/6 sin tocar prepare()
+      expect(await preparation.refresh(), isTrue);
+      expect(preparation.total, 2);
+      expect(preparation.totalUnits, 6);
+      expect(bridge.values['flutter_native_widgets.order'], 2);
+
+      // segundo refresh (nueva versión): el controlador generado recibe 4,
+      // sin una sola preparación local en todo el flujo
+      expect(await preparation.refresh(), isTrue);
+      expect(preparation.total, 4);
+      expect(preparation.preparedAt(0), 2);
+      expect(preparation.preparedAt(1), 0);
+      expect(preparation.preparedAt(2), 2);
+      expect(bridge.values['flutter_native_widgets.order'], 4);
+      expect(bridge.values['flutter_native_widgets.order.line.l1'], 2);
+      expect(bridge.values['flutter_native_widgets.order.line.l3'], 2);
+      // el controlador generado lee exactamente lo que verá el widget
+      expect(await const OrderWidgetController().read(), 4);
     });
   });
 }
