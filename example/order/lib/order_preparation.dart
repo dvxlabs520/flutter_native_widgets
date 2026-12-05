@@ -36,6 +36,23 @@ abstract interface class OrderCache {
 /// Fuente del pedido remoto (en la app: GET /order del servidor de ejemplo).
 typedef OrderFetcher = Future<String> Function();
 
+/// Resultado de un [OrderPreparation.refresh].
+enum OrderSyncResult {
+  /// Versión nueva aplicada (detalle/progreso/widget actualizados).
+  applied,
+
+  /// Respuesta válida pero sin nada que aplicar: la versión era igual o
+  /// anterior a la actual. NO es un error: la sincronización funcionó.
+  upToDate,
+
+  /// El servidor respondió pero el contenido es inválido (json malformado o
+  /// total fuera del rango del widget): no se aplicó nada.
+  invalidResponse,
+
+  /// Sin conexión con el servidor (caído, red, timeout).
+  networkError,
+}
+
 /// Preparación offline del pedido por línea.
 ///
 /// Semántica exacta:
@@ -141,26 +158,29 @@ final class OrderPreparation extends ChangeNotifier {
     await _persistLine(line.id);
   });
 
-  /// Recarga el pedido desde el servidor de ejemplo. Sin red o respuesta
-  /// inválida: devuelve `false` conservando íntegro el último estado válido.
-  Future<bool> refresh() async {
+  /// Recarga el pedido desde el servidor de ejemplo. Distingue sincronización
+  /// correcta sin cambios ([OrderSyncResult.upToDate]) de fallo de red
+  /// ([OrderSyncResult.networkError]) y respuesta inválida
+  /// ([OrderSyncResult.invalidResponse]); en los casos sin aplicar nada se
+  /// conserva íntegro el último estado válido.
+  Future<OrderSyncResult> refresh() async {
     final fetcher = _fetcher;
     if (fetcher == null) {
-      return false;
+      return OrderSyncResult.networkError;
     }
     String body;
     try {
       body = await fetcher();
     } catch (_) {
-      return false; // fallo de red: último estado válido intacto
+      return OrderSyncResult.networkError; // último estado válido intacto
     }
     Order remote;
     try {
       remote = Order.fromJson(jsonDecode(body) as Map<String, dynamic>);
     } catch (_) {
-      return false; // respuesta inválida: idem
+      return OrderSyncResult.invalidResponse;
     }
-    var applied = false;
+    var outcome = OrderSyncResult.upToDate;
     await _enqueue(() async {
       _checkRestored();
       // Respuestas antiguas o repetidas (versión no mayor) se ignoran: el
@@ -185,9 +205,10 @@ final class OrderPreparation extends ChangeNotifier {
           projected > OrderWidgetController.maxValue) {
         // total fuera del rango del widget: respuesta inválida, no se aplica
         // nada y se conserva íntegro el último estado válido.
+        outcome = OrderSyncResult.invalidResponse;
         return;
       }
-      applied = true;
+      outcome = OrderSyncResult.applied;
       order = remote;
       for (final line in remote.lines) {
         await _store.write(_lineKey(line.id), next[line.id]!);
@@ -199,7 +220,7 @@ final class OrderPreparation extends ChangeNotifier {
       await _widget.update(total);
       notifyListeners();
     });
-    return applied;
+    return outcome;
   }
 
   Future<void> _persistLine(String lineId) async {

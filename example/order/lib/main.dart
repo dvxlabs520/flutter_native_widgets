@@ -126,13 +126,20 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
 
   Future<void> refresh() async {
     setState(() => refreshing = true);
-    final ok = await preparation.refresh();
+    final result = await preparation.refresh();
     setState(() {
       refreshing = false;
-      if (!ok) {
-        error = 'sin servidor: se conserva el último estado válido';
-      } else if (error != null && error!.startsWith('sin servidor')) {
-        error = null;
+      switch (result) {
+        case OrderSyncResult.applied:
+        case OrderSyncResult.upToDate:
+          // sincronización correcta (con o sin cambios): limpia avisos de red
+          if (error != null && error!.contains('servidor')) {
+            error = null;
+          }
+        case OrderSyncResult.invalidResponse:
+          error = 'respuesta inválida del servidor: se conserva el último estado válido';
+        case OrderSyncResult.networkError:
+          error = 'sin servidor: se conserva el último estado válido';
       }
     });
   }

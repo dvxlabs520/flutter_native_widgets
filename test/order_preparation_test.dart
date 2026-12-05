@@ -166,7 +166,7 @@ void main() {
         await preparation.prepare(0);
         await preparation.prepare(2); // l3 desaparecerá
         final ok = await preparation.refresh();
-        expect(ok, isTrue);
+        expect(ok, OrderSyncResult.applied);
         expect(preparation.order.version, 2);
         expect(preparation.order.lines.map((l) => l.id), ['l1', 'l9']);
         expect(preparation.preparedAt(0), 2); // conservado
@@ -201,7 +201,7 @@ void main() {
       await preparation.restore();
       await preparation.prepare(0);
       final ok = await preparation.refresh();
-      expect(ok, isFalse);
+      expect(ok, OrderSyncResult.networkError);
       expect(preparation.order.version, 0); // demo intacto
       expect(preparation.preparedAt(0), 1);
       expect(preparation.total, 1);
@@ -214,7 +214,7 @@ void main() {
         preparation = build(bridge, cache, fetcher: () async => 'no es json');
         await preparation.restore();
         await preparation.prepare(0);
-        expect(await preparation.refresh(), isFalse);
+        expect(await preparation.refresh(), OrderSyncResult.invalidResponse);
         expect(preparation.preparedAt(0), 1);
         expect(preparation.order.version, 0);
       },
@@ -249,13 +249,13 @@ void main() {
         expect(preparation.order.version, 2);
         // la misma respuesta otra vez: no aplica
         responses.add(remote);
-        expect(await preparation.refresh(), isFalse);
+        expect(await preparation.refresh(), OrderSyncResult.upToDate);
         expect(preparation.order.version, 2);
         // una versión anterior tampoco retrocede
         responses.add(
           '{"version": 1, "lines": [{"id": "l0", "title": "viejo", "quantity": 9}]}',
         );
-        expect(await preparation.refresh(), isFalse);
+        expect(await preparation.refresh(), OrderSyncResult.upToDate);
         expect(preparation.order.version, 2);
         expect(preparation.order.lines.map((l) => l.id), ['l1', 'l9']);
       },
@@ -270,7 +270,10 @@ void main() {
         preparation.refresh(),
         preparation.refresh(),
       ]);
-      expect(results.where((ok) => ok).length, 1);
+      expect(
+        results.where((r) => r == OrderSyncResult.applied).length,
+        1,
+      );
       expect(preparation.order.version, 5);
       expect(preparation.totalUnits, 2);
       expect(bridge.values['flutter_native_widgets.order'], 0);
@@ -292,7 +295,7 @@ void main() {
         0,
       ); // restore normaliza el agregado
       final ok = await preparation.refresh();
-      expect(ok, isTrue);
+      expect(ok, OrderSyncResult.applied);
       expect(preparation.preparedAt(0), 2);
       expect(preparation.preparedAt(1), 0);
       expect(preparation.preparedAt(2), 2);
@@ -330,7 +333,7 @@ void main() {
       await preparation.restore();
       await preparation.prepare(0);
       final before = Map<String, int>.from(bridge.values);
-      expect(await preparation.refresh(), isFalse);
+      expect(await preparation.refresh(), OrderSyncResult.invalidResponse);
       expect(preparation.order.version, 0); // estado intacto
       expect(preparation.preparedAt(0), 1);
       expect(bridge.values, before); // ni una escritura
@@ -359,14 +362,14 @@ void main() {
       await preparation.restore();
 
       // primer refresh: la app adopta 2/6 sin tocar prepare()
-      expect(await preparation.refresh(), isTrue);
+      expect(await preparation.refresh(), OrderSyncResult.applied);
       expect(preparation.total, 2);
       expect(preparation.totalUnits, 6);
       expect(bridge.values['flutter_native_widgets.order'], 2);
 
       // segundo refresh (nueva versión): el controlador generado recibe 4,
       // sin una sola preparación local en todo el flujo
-      expect(await preparation.refresh(), isTrue);
+      expect(await preparation.refresh(), OrderSyncResult.applied);
       expect(preparation.total, 4);
       expect(preparation.preparedAt(0), 2);
       expect(preparation.preparedAt(1), 0);
@@ -377,5 +380,29 @@ void main() {
       // el controlador generado lee exactamente lo que verá el widget
       expect(await const OrderWidgetController().read(), 4);
     });
+
+    test(
+      '200 correcto sin cambios de versión es upToDate, no error de red',
+      () async {
+        // el servidor responde 200 con la misma versión ya aplicada: la
+        // sincronización funcionó y no hay nada que aplicar — no es fallo.
+        const v2 =
+            '{"version": 2, "lines": ['
+            '{"id": "l1", "title": "t", "quantity": 2, "prepared": 1}]}';
+        final responses = [v2, v2];
+        preparation = build(
+          bridge,
+          cache,
+          fetcher: () async => responses.removeAt(0),
+        );
+        await preparation.restore();
+        expect(await preparation.refresh(), OrderSyncResult.applied);
+        expect(preparation.order.version, 2);
+        // misma respuesta otra vez: servidor accesible, sin cambios
+        expect(await preparation.refresh(), OrderSyncResult.upToDate);
+        expect(preparation.total, 1);
+        expect(bridge.values['flutter_native_widgets.order'], 1);
+      },
+    );
   });
 }

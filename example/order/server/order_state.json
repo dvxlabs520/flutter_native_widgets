@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "lines": [
+    {
+      "id": "l1",
+      "title": "El nombre de la rosa (ejemplo)",
+      "quantity": 2,
+      "prepared": 2
+    },
+    {
+      "id": "l2",
+      "title": "Cien años de soledad (ejemplo)",
+      "quantity": 1,
+      "prepared": 0
+    },
+    {
+      "id": "l3",
+      "title": "La sombra del viento (ejemplo)",
+      "quantity": 3,
+      "prepared": 2
+    }
+  ]
+}

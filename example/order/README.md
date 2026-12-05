@@ -145,7 +145,12 @@ nueva**:
 - `restore()` — debe completarse antes de operar; recupera detalle y progreso
   tras cerrar la app y recalcula el agregado desde las líneas (fuente de
   verdad) si divergiera.
-- `refresh()` — sincronización descrita arriba; devuelve `false` si no aplicó.
+- `refresh()` — sincronización descrita arriba; devuelve un `OrderSyncResult`:
+  `applied` (versión nueva aplicada), `upToDate` (respuesta válida sin nada
+  que aplicar — versión igual o anterior; **no es un error**),
+  `invalidResponse` (json malformado o total fuera del rango del widget) y
+  `networkError` (servidor inalcanzable). La interfaz solo muestra aviso en
+  los dos últimos, distinguiendo «sin servidor» de «respuesta inválida».
 - Toda operación se serializa en cola: pulsaciones rápidas ni pierden ni
   duplican unidades (cubierto por tests).
 
