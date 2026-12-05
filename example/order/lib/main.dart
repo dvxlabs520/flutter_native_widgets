@@ -145,7 +145,7 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
       title: 'Pedido librería (ejemplo)',
       home: Scaffold(
         appBar: AppBar(
-          title: const Text('Preparar pedido — datos de ejemplo'),
+          title: const Text('Preparar pedido'),
           actions: [
             IconButton(
               key: const Key('refresh'),

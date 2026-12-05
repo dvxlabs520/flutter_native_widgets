@@ -22,9 +22,13 @@ usa `10.0.2.2:8737` automáticamente). Sobrescribible con
 
 ## Servidor local de ejemplo (control externo)
 
-`example/order/server/order_server.py` — solo stdlib de python3. Estado
-persistente versionado en `example/order/server/order_state.json` (editable a
-mano con el servidor parado).
+`example/order/server/order_server.py` — solo stdlib de python3, desarrollo
+local en `127.0.0.1`. Estado persistente versionado en
+`example/order/server/order_state.json` (editable a mano con el servidor
+parado). Android accede por `http://10.0.2.2:8737` con una excepción cleartext
+**acotada por dominio** (solo `10.0.2.2`/`localhost`, resto denegado) que el
+script de reproducción inyecta en el host temporal; iOS usa `localhost`, exento
+de ATS. No se abre cleartext global ni se añade servicio de producción.
 
 | Endpoint | Método | Payload | Respuesta |
 |---|---|---|---|
@@ -44,6 +48,18 @@ curl -s -X POST http://localhost:8737/order -d '{"lines":[
 Cada POST incrementa `version`: la respuesta es evidencia completa y
 versionada del cambio.
 
+### Edición manual del estado y resolución frente a ediciones locales
+
+- Con el servidor parado se puede editar `order_state.json` a mano: sube el
+  campo `version` por encima del último servido o la app la ignorará como
+  anticuada. Para reiniciar el experimento, borra `order_state.json` y los
+  datos de la app (reinstalar), porque la versión volvería a 1.
+- **Edición local vs respuesta remota**: lo preparado offline nunca lo
+  sobrescribe el servidor. La sincronización solo cambia el catálogo (líneas,
+  títulos, cantidades); el progreso se conserva por `id` de línea recortado a
+  la nueva cantidad. El agregado del widget siempre se recalcula desde las
+  líneas, que son la fuente de verdad local.
+
 ## Semántica de sincronización (reanudar/refrescar)
 
 - La app refresca el pedido del servidor al **arrancar**, al **reanudarse**
@@ -55,6 +71,12 @@ versionada del cambio.
   paso, por lo que el widget corresponde exactamente al detalle.
 - **Fallo de red o respuesta inválida**: nada cambia — se conserva íntegro el
   último estado válido (detalle, progreso y widget) y la app muestra aviso.
+- **Respuestas antiguas, repetidas o concurrentes**: solo se aplica una
+  respuesta con `version` estrictamente mayor que la del pedido actual. Una
+  respuesta vieja que llega tarde nunca retrocede el estado; dos refrescos
+  concurrentes aplican la versión mayor una sola vez (cola serializada).
+  `refresh()` devuelve `false` cuando la respuesta no aplicó — incluido el
+  caso anticuado, que no es un error.
 - El último pedido conocido se cachea en `order_cache.json` (documents de la
   app): la restauración tras cerrar usa ese detalle, no el demo incorporado.
 

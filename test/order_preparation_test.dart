@@ -234,5 +234,46 @@ void main() {
         expect(reopened.preparedAt(1), 1);
       },
     );
+
+    test(
+      'respuesta antigua o repetida se ignora sin retroceder el estado',
+      () async {
+        var responses = [remote];
+        preparation = build(
+          bridge,
+          cache,
+          fetcher: () async => responses.removeAt(0),
+        );
+        await preparation.restore();
+        await preparation.refresh();
+        expect(preparation.order.version, 2);
+        // la misma respuesta otra vez: no aplica
+        responses.add(remote);
+        expect(await preparation.refresh(), isFalse);
+        expect(preparation.order.version, 2);
+        // una versión anterior tampoco retrocede
+        responses.add(
+          '{"version": 1, "lines": [{"id": "l0", "title": "viejo", "quantity": 9}]}',
+        );
+        expect(await preparation.refresh(), isFalse);
+        expect(preparation.order.version, 2);
+        expect(preparation.order.lines.map((l) => l.id), ['l1', 'l9']);
+      },
+    );
+
+    test('dos refrescos concurrentes aplican solo la versión mayor una vez', () async {
+      const newer =
+          '{"version": 5, "lines": [{"id": "l5", "title": "nuevo", "quantity": 2}]}';
+      preparation = build(bridge, cache, fetcher: () async => newer);
+      await preparation.restore();
+      final results = await Future.wait([
+        preparation.refresh(),
+        preparation.refresh(),
+      ]);
+      expect(results.where((ok) => ok).length, 1);
+      expect(preparation.order.version, 5);
+      expect(preparation.totalUnits, 2);
+      expect(bridge.values['flutter_native_widgets.order'], 0);
+    });
   });
 }

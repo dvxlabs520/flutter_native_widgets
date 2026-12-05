@@ -160,8 +160,16 @@ final class OrderPreparation extends ChangeNotifier {
     } catch (_) {
       return false; // respuesta inválida: idem
     }
+    var applied = false;
     await _enqueue(() async {
       _checkRestored();
+      // Respuestas antiguas o repetidas (versión no mayor) se ignoran: el
+      // último estado válido no se retrocede ni se pierde. La cola serializa
+      // las aplicaciones, así que dos respuestas concurrentes no se pisan.
+      if (remote.version <= order.version) {
+        return;
+      }
+      applied = true;
       order = remote;
       // conserva lo preparado por id, recortado a la nueva cantidad
       final next = <String, int>{};
@@ -177,7 +185,7 @@ final class OrderPreparation extends ChangeNotifier {
       await _widget.update(total);
       notifyListeners();
     });
-    return true;
+    return applied;
   }
 
   Future<void> _persistLine(String lineId) async {
