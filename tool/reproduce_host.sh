@@ -84,13 +84,13 @@ flutter:
   uses-material-design: true
 PUBSPEC
 
-echo "== fuentes Dart del ejemplo"
-cp "$REPO_ROOT/$SRC_DIR/main.dart" "$HOST_DIR/lib/main.dart"
-cp "$REPO_ROOT/$DEF_SRC" "$HOST_DIR/lib/$DEF_NAME"
-if [ "$EXAMPLE" = "order" ]; then
-  cp "$REPO_ROOT/example/order/lib/order_preparation.dart" "$HOST_DIR/lib/order_preparation.dart"
-  cp "$REPO_ROOT/example/order/lib/order_model.dart" "$HOST_DIR/lib/order_model.dart"
-fi
+echo "== fuentes Dart del ejemplo (todos los .dart de raíz del ejemplo)"
+# Copia cualquier .dart de la raíz de lib del ejemplo —main, definición de
+# widget, modelo, lógica— sin lista mantenida: archivos nuevos del ejemplo
+# entran solos. generated/ es subdirectorio y no se copia aquí.
+for f in "$REPO_ROOT/$SRC_DIR/"*.dart; do
+  cp "$f" "$HOST_DIR/lib/"
+done
 mkdir -p "$HOST_DIR/test" "$HOST_DIR/integration_test"
 # Elimina la plantilla de test que crea flutter create (referencia MyApp);
 # en el contador el cp la sobrescribe, en otros ejemplos debe quitarse.
@@ -112,91 +112,34 @@ NATIVE_DIR="$HOST_DIR/lib/generated/native"
 echo "== integrando fuentes nativas Android en el host"
 cp -R "$NATIVE_DIR/android/app/src/main/kotlin/"* "$HOST_DIR/android/app/src/main/kotlin/"
 cp -R "$NATIVE_DIR/android/app/src/main/res/"* "$HOST_DIR/android/app/src/main/res/"
-python3 - "$HOST_DIR" <<PYX
+dart "$REPO_ROOT/tool/host_patch.dart" android "$HOST_DIR"
 
-import re, sys
-host = sys.argv[1]
-manifest = f"{host}/android/app/src/main/AndroidManifest.xml"
-snippet = open(f"{host}/lib/generated/native/android/AndroidManifest.snippet.xml").read()
-# De la etiqueta generada nos interesan solo el receiver y el meta-data.
-body = re.sub(r"<!--.*?-->", "", snippet, flags=re.DOTALL).strip()
-text = open(manifest).read()
-if "APPWIDGET_UPDATE" not in text:
-    indented = "\n".join("    " + line for line in body.splitlines())
-    text = text.replace("</application>", indented + "\n    </application>")
-    open(manifest, "w").write(text)
-gradle = f"{host}/android/app/build.gradle.kts"
-dep = open(f"{host}/lib/generated/native/android/build.gradle.snippet.kts").read()
-line = next(l.strip() for l in dep.splitlines() if l.strip().startswith("implementation"))
-text = open(gradle).read()
-if "glance-appwidget" not in text:
-    if "dependencies" in text:
-        text = re.sub(r"dependencies\s*\{", lambda m: m.group(0) + "\n    " + line, text, count=1)
-    else:
-        text += "\ndependencies {\n    " + line + "\n}\n"
-# Sin el Compose Compiler las lambdas @Composable de Glance se compilan como
-# Function0 y el widget falla en runtime (NoSuchMethodError provideContent).
-# Se declara en settings.gradle.kts con la versión del plugin Kotlin del host
-# y se aplica en el módulo app.
-settings = f"{host}/android/settings.gradle.kts"
-stext = open(settings).read()
-m = re.search(r'id\("org\.jetbrains\.kotlin\.android"\) version "([^"]+)"( apply false)?', stext)
-if m and "kotlin.plugin.compose" not in stext:
-    stext = stext.replace(
-        m.group(0),
-        m.group(0) + f'\n    id("org.jetbrains.kotlin.plugin.compose") version "{m.group(1)}" apply false',
-    )
-    open(settings, "w").write(stext)
-if "kotlin.plugin.compose" not in text:
-    text = re.sub(
-        r'plugins\s*\{',
-        lambda mm: mm.group(0) + '\n    id("org.jetbrains.kotlin.plugin.compose")',
-        text,
-        count=1,
-    )
-open(gradle, "w").write(text)
-print("snippets Android aplicados")
-PYX
 
-# Ejemplo de pedido: cleartext de desarrollo acotado a 10.0.2.2/localhost.
-if [ "$EXAMPLE" = "order" ]; then
-  mkdir -p "$HOST_DIR/android/app/src/main/res/xml"
-  cat > "$HOST_DIR/android/app/src/main/res/xml/network_security_config.xml" <<'NSC'
+# Ejemplo de pedido: por defecto el host no abre ninguna excepción HTTP ni
+# IP de ejemplo —la app arranca con el pedido demo offline—. La integración
+# con servidor es opt-in con ORDER_SERVER_URL explícita: endpoint HTTPS solo
+# declara INTERNET (también para release); endpoint HTTP además genera un
+# network_security_config con cleartext acotado exclusivamente al host del
+# endpoint, sin localhost ni IPs de ejemplo.
+if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
+  SERVER_HOST=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
+  SCHEME=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^([A-Za-z]+)://.*|\1|')
+  dart "$REPO_ROOT/tool/host_patch.dart" internet "$HOST_DIR"
+  if [ "$SCHEME" = "http" ]; then
+    mkdir -p "$HOST_DIR/android/app/src/main/res/xml"
+    cat > "$HOST_DIR/android/app/src/main/res/xml/network_security_config.xml" <<NSC
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Solo desarrollo local del ejemplo de pedido: permite HTTP hacia el host
-     del emulador y localhost. No abre cleartext para ningún otro destino. -->
+<!-- Desarrollo del ejemplo de pedido con ORDER_SERVER_URL HTTP: cleartext
+     acotado al host explícito del endpoint y a ningún otro destino. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.0.2.2</domain>
-        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">$SERVER_HOST</domain>
     </domain-config>
 </network-security-config>
 NSC
-  if [ -n "${ORDER_SERVER_URL:-}" ]; then
-    # Añade el host del servidor LAN (p. ej. la IP del Mac) al domain-config,
-    # manteniendo el cleartext acotado solo a desarrollo local.
-    SERVER_HOST=$(printf '%s' "$ORDER_SERVER_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
-    python3 - "$HOST_DIR" "$SERVER_HOST" <<'PYIP'
-import sys
-x = f"{sys.argv[1]}/android/app/src/main/res/xml/network_security_config.xml"
-t = open(x).read()
-host = sys.argv[2]
-if host not in t:
-    t = t.replace('<domain includeSubdomains="false">localhost</domain>',
-                  f'<domain includeSubdomains="false">localhost</domain>\n        <domain includeSubdomains="false">{host}</domain>')
-    open(x, "w").write(t)
-print(f"cleartext de desarrollo incluye {host}")
-PYIP
+    dart "$REPO_ROOT/tool/host_patch.dart" nsc-manifest "$HOST_DIR"
   fi
-  python3 - "$HOST_DIR" <<'PYNSC'
-import sys
-m = f"{sys.argv[1]}/android/app/src/main/AndroidManifest.xml"
-t = open(m).read()
-if "networkSecurityConfig" not in t:
-    t = t.replace("<application", '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
-    open(m, "w").write(t)
-PYNSC
 fi
 
 echo "== copiando fuentes nativas iOS al host"
@@ -241,7 +184,11 @@ if [ "$BUILD" = "1" ]; then
   XCODE_DIR="/Applications/Xcode.app/Contents/Developer"
   if [ -d "$XCODE_DIR" ]; then
     echo "== flutter build ios --simulator --no-codesign (DEVELOPER_DIR local)"
-    (cd "$HOST_DIR" && DEVELOPER_DIR="$XCODE_DIR" flutter build ios --simulator --no-codesign)
+    if [ "$EXAMPLE" = "order" ] && [ -n "${ORDER_SERVER_URL:-}" ]; then
+      (cd "$HOST_DIR" && DEVELOPER_DIR="$XCODE_DIR" flutter build ios --simulator --no-codesign --dart-define=ORDER_SERVER_URL="$ORDER_SERVER_URL")
+    else
+      (cd "$HOST_DIR" && DEVELOPER_DIR="$XCODE_DIR" flutter build ios --simulator --no-codesign)
+    fi
     APPEX="$(find "$HOST_DIR/build/ios" -path "*Runner.app/PlugIns/$EXT_NAME.appex" -maxdepth 4 -print -quit 2>/dev/null)"
     if [ -d "$APPEX" ]; then
       echo "verificado: extensión embebida en $APPEX"
