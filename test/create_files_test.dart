@@ -82,4 +82,110 @@ void main() {
       expect(result.error, isNotNull);
     });
   });
+
+  group('canonicalDestination symlink ordering', () {
+    test('.. after a symlink resolves inside the link target parent', () {
+      // fixtures/parent/link -> fixtures/out/inside; link/../x must resolve to
+      // fixtures/out/x (FS order), never fixtures/parent/x (lexical).
+      Directory('${tmp.path}/fixtures/parent').createSync(recursive: true);
+      Directory('${tmp.path}/fixtures/out/inside').createSync(recursive: true);
+      Link('${tmp.path}/fixtures/parent/link')
+          .createSync('../out/inside');
+      final aliased = canonicalDestination(
+        '${tmp.path}/fixtures/parent/link/../alias.ir.json',
+      );
+      final real = canonicalDestination('${tmp.path}/fixtures/out/alias.ir.json');
+      expect(aliased, real);
+      expect(
+        aliased,
+        isNot(canonicalDestination('${tmp.path}/fixtures/parent/alias.ir.json')),
+      );
+    });
+
+    test('legitimate paths through symlinks still resolve', () {
+      Directory('${tmp.path}/real/deep').createSync(recursive: true);
+      Link('${tmp.path}/shortcut').createSync('real/deep');
+      expect(
+        canonicalDestination('${tmp.path}/shortcut/file.txt'),
+        canonicalDestination('${tmp.path}/real/deep/file.txt'),
+      );
+    });
+
+    test('.. in plain directories keeps working', () {
+      Directory('${tmp.path}/a/b').createSync(recursive: true);
+      expect(
+        canonicalDestination('${tmp.path}/a/b/../c.txt'),
+        canonicalDestination('${tmp.path}/a/c.txt'),
+      );
+    });
+  });
+
+  group('CLI regression: symlink alias rejection', () {
+    test('create rejects link/../ alias leaving tree untouched, positive control writes', () {
+      // Real CLI end-to-end: the exact SOL reproduction.
+      final repo = Directory.current.path;
+      final fixtures = Directory('${tmp.path}/fixtures')..createSync();
+      Directory('${fixtures.path}/parent').createSync();
+      Directory('${fixtures.path}/out/inside').createSync(recursive: true);
+      Link('${fixtures.path}/parent/link').createSync('../out/inside');
+      final treeBefore = _treeSnapshot(fixtures);
+
+      final reject = Process.runSync(
+        'dart',
+        [
+          '$repo/bin/fnw.dart',
+          'create',
+          'alias',
+          '--path',
+          'fixtures/parent/link/../alias.ir.json',
+          '--out',
+          'fixtures/out',
+        ],
+        workingDirectory: tmp.path,
+      );
+      expect(reject.exitCode, isNot(0));
+      expect(
+        '${reject.stderr}',
+        contains('are the same file'),
+        reason: 'link/../ alias must be detected as the IR destination',
+      );
+      expect(
+        _treeSnapshot(fixtures),
+        treeBefore,
+        reason: 'rejection leaves tree and bytes identical',
+      );
+
+      // Positive control: an honest create writes definition and artifacts.
+      final ok = Process.runSync(
+        'dart',
+        [
+          '$repo/bin/fnw.dart',
+          'create',
+          'demo',
+          '--path',
+          'fixtures/demo_widget_definition.dart',
+          '--out',
+          'fixtures/gen',
+        ],
+        workingDirectory: tmp.path,
+      );
+      expect(ok.exitCode, 0, reason: '${ok.stderr}');
+      expect(File('${fixtures.path}/demo_widget_definition.dart').existsSync(), isTrue);
+      expect(File('${fixtures.path}/gen/demo.ir.json').existsSync(), isTrue);
+    });
+  });
+}
+
+/// Paths and bytes of everything under [dir], for before/after comparison.
+Map<String, String> _treeSnapshot(Directory dir) {
+  final snapshot = <String, String>{};
+  for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+    final rel = entity.path.substring(dir.path.length);
+    if (entity is File) {
+      snapshot[rel] = entity.readAsBytesSync().join(',');
+    } else {
+      snapshot[rel] = entity is Link ? 'link' : 'dir';
+    }
+  }
+  return snapshot;
 }

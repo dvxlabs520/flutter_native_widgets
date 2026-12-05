@@ -27,6 +27,10 @@ Directory buildHost({
   bool xcconfigEntitlements = false,
   bool xcconfigUnexpanded = false,
   bool wiredGroupMismatch = false,
+  String? debugInfoPlistGroup,
+  bool customCompiledSwift = false,
+  String? customSwiftGroup,
+  bool infoPlistAbsentInDebug = false,
 }) {
   final dir = Directory.systemTemp.createTempSync('fnw-doctor-');
 
@@ -132,11 +136,19 @@ $otherAppConfList /* config */ = {
         : '  files = (\n  );\n';
     final sourcesFiles =
         swiftNotInSources ? '' : '    $swiftBuildFile /* StepsWidget.swift in Sources */,\n';
-    final swiftRefPath =
-        brokenSourceRefPath ? 'missing/StepsWidget.swift' : 'StepsWidget.swift';
+    final swiftRefPath = brokenSourceRefPath
+        ? 'missing/StepsWidget.swift'
+        : customCompiledSwift
+            ? 'custom/StepsWidget.swift'
+            : 'StepsWidget.swift';
     final runnerEntLineDebug = entitlementsAbsentInDebug
         ? ''
         : '    CODE_SIGN_ENTITLEMENTS = "$runnerEntDebug";\n';
+    final runnerPlistLineDebug = infoPlistAbsentInDebug
+        ? ''
+        : debugInfoPlistGroup != null
+            ? '    INFOPLIST_FILE = "Runner/DebugInfo.plist";\n'
+            : '    INFOPLIST_FILE = "Runner/Info.plist";\n';
     final xcconfigBaseRef = xcconfigEntitlements || xcconfigUnexpanded
         ? '  baseConfigurationReference = $xcconfigRef /* base.xcconfig */;\n'
         : '';
@@ -249,8 +261,7 @@ $runnerConf /* Debug */ = {
   isa = XCBuildConfiguration;
   name = Debug;
   buildSettings = {
-$runnerEntLineDebug    INFOPLIST_FILE = "Runner/Info.plist";
-  };
+$runnerEntLineDebug$runnerPlistLineDebug  };
 };
 $widgetConfRelease /* Release */ = {
   isa = XCBuildConfiguration;
@@ -302,6 +313,24 @@ $runnerConfRelease /* Release */ = {
         ..createSync(recursive: true)
         ..writeAsStringSync(
           '<?xml version="1.0"?>\n<plist version="1.0"><dict>$groupsXml</dict></plist>',
+        );
+    }
+
+    if (debugInfoPlistGroup != null) {
+      File('${dir.path}/ios/Runner/DebugInfo.plist')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '<?xml version="1.0"?>\n<plist version="1.0"><dict>'
+          '<key>FlutterNativeWidgetsAppGroup</key><string>$debugInfoPlistGroup</string>'
+          '<key>FlutterNativeWidgetsWidgetKind</key><string>StepsWidget</string>'
+          '</dict></plist>',
+        );
+    }
+    if (customCompiledSwift) {
+      File('${dir.path}/ios/StepsWidget/custom/StepsWidget.swift')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'private let appGroup = "${customSwiftGroup ?? 'group.com.acme.steps'}"\n// custom copy',
         );
     }
 
@@ -613,9 +642,75 @@ void main() {
 
   test('SOL2: wired appGroup disagreeing with Info.plist fails', () {
     final checks = run(Directory.systemTemp, wiredGroupMismatch: true);
-    final grp = checks.singleWhere((c) => c.label.contains('appGroup matches Info.plist'));
+    final grp = checks.singleWhere(
+        (c) => c.label.contains('appGroup matches the effective Info.plist'));
     expect(grp.ok, isFalse);
     expect(grp.fix, contains('group.com.acme.other'));
+  });
+
+  // --- third SOL review: effective paths per configuration ---
+
+  test('SOL3: Debug Info.plist override with a different group fails', () {
+    final host = buildHost(debugInfoPlistGroup: 'group.com.acme.other');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    final inconsistent = checks.singleWhere(
+        (c) => c.label.contains('consistent FlutterNativeWidgetsAppGroup'));
+    expect(inconsistent.ok, isFalse);
+    expect(inconsistent.fix, contains('Debug'));
+    expect(inconsistent.fix, contains('Runner/DebugInfo.plist'));
+    final debug = checks.singleWhere((c) =>
+        c.label.contains('Runner (Debug) Info.plist (Runner/DebugInfo.plist)'));
+    expect(debug.ok, isTrue, reason: 'the override file itself is well-formed');
+  });
+
+  test('SOL3: Debug Info.plist override with the SAME group passes', () {
+    final host = buildHost(debugInfoPlistGroup: 'group.com.acme.steps');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    expect(checks.where((c) => !c.ok), isEmpty, reason: [
+      for (final c in checks.where((c) => !c.ok)) c.label,
+    ].join('\n'));
+  });
+
+  test('SOL3: compiled custom swift path with matching group passes', () {
+    final host = buildHost(customCompiledSwift: true);
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    expect(checks.where((c) => !c.ok), isEmpty, reason: [
+      for (final c in checks.where((c) => !c.ok)) c.label,
+    ].join('\n'));
+    final consistency = checks.singleWhere((c) =>
+        c.label.contains('appGroup matches the effective Info.plist'));
+    expect(consistency.label,
+        contains('StepsWidget/custom/StepsWidget.swift'));
+  });
+
+  test('SOL3: compiled custom swift with a different group with the compiled copy fails', () {
+    final host = buildHost(
+        customCompiledSwift: true, customSwiftGroup: 'group.com.acme.other');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    final grp = checks.singleWhere(
+        (c) => c.label.contains('appGroup matches the effective Info.plist'));
+    expect(grp.ok, isFalse);
+    expect(grp.fix, contains('group.com.acme.other'),
+        reason: 'the COMPILED copy is the one diagnosed, not the original');
+  });
+
+  test('SOL3: INFOPLIST_FILE missing in one config fails naming it', () {
+    final host = buildHost(infoPlistAbsentInDebug: true);
+    addTearDown(() => host.deleteSync(recursive: true));
+    final checks = doctorChecks(
+      root: host.path, generatedDir: 'lib/generated', platform: 'ios');
+    final missing = checks.singleWhere(
+        (c) => c.label.contains('Runner (Debug) has INFOPLIST_FILE'));
+    expect(missing.ok, isFalse);
+    expect(missing.fix, contains('Debug'));
   });
 
   test('plist parser: nested dict keys do not leak into the top level', () {

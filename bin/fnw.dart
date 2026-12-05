@@ -226,7 +226,12 @@ void main(List<String> args) {
         parentCursor = parentCursor.parent;
       }
     }
-    final plan = Map.fromEntries(planEntries);
+    // Plan and write the same resolved destinations that were validated —
+    // symlinks followed in filesystem order, case preserved for new files.
+    final plan = {
+      for (final entry in planEntries)
+        canonicalDestination(entry.key, foldCase: false): entry.value,
+    };
     final conflicts = preflightConflicts(
       plan,
       force: command['force'] as bool,

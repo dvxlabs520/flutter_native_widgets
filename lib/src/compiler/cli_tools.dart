@@ -358,16 +358,17 @@ Map<String, PbxObject> parsePbxprojObjects(String text) {
   return objects;
 }
 
-/// Resolution status of the effective CODE_SIGN_ENTITLEMENTS for one build
+/// Resolution status of an effective build setting for one build
 /// configuration of one target.
 enum EntitlementStatus { resolved, missing, indeterminate }
 
-/// The effective entitlements of one configuration: the resolved path
-/// relative to ios/ when [status] is [EntitlementStatus.resolved], plus a
-/// human-readable detail for the failing states so the diagnostic can name
-/// exactly what is absent or could not be determined.
-final class EntitlementResolution {
-  const EntitlementResolution(this.status, [this.path, this.detail]);
+/// The effective value of one build setting in one configuration: the
+/// resolved path relative to ios/ when [status] is
+/// [EntitlementStatus.resolved], plus a human-readable detail for the
+/// failing states so the diagnostic can name exactly what is absent or
+/// could not be determined.
+final class ConfigSettingResolution {
+  const ConfigSettingResolution(this.status, [this.path, this.detail]);
   final EntitlementStatus status;
   final String? path;
   final String? detail;
@@ -378,9 +379,9 @@ String _expandEntitlementMacros(String value) => value
     .replaceAll('\$(PROJECT_DIR)', '.')
     .replaceAll('\$(SOURCE_ROOT)', '.');
 
-/// Reads `CODE_SIGN_ENTITLEMENTS` from an xcconfig file, following `#include`
-/// chains (depth-bounded). Returns null when no level defines it.
-String? _xcconfigEntitlements(String path, {int depth = 0}) {
+/// Reads a build setting from an xcconfig file, following `#include` chains
+/// (depth-bounded). Returns null when no level defines it.
+String? _xcconfigSetting(String path, String key, {int depth = 0}) {
   if (depth > 4) return null;
   final text = _read(File(path));
   if (text == null) return null;
@@ -390,30 +391,33 @@ String? _xcconfigEntitlements(String path, {int depth = 0}) {
     final inc = RegExp('#include\\s+"([^"]+)"').firstMatch(line);
     if (inc != null) {
       final dir = path.substring(0, path.lastIndexOf('/'));
-      final nested = _xcconfigEntitlements('${dir}/${inc.group(1)}', depth: depth + 1);
+      final nested =
+          _xcconfigSetting('$dir/${inc.group(1)}', key, depth: depth + 1);
       if (nested != null) found = nested;
       continue;
     }
-    final match = RegExp('^CODE_SIGN_ENTITLEMENTS\\s*=\\s*(.+?)\\s*\$').firstMatch(line);
+    final match = RegExp('^${RegExp.escape(key)}\\s*=\\s*(.+?)\\s*\$').firstMatch(line);
     if (match != null) found = match.group(1);
   }
   return found;
 }
 
-/// Resolves the effective entitlements of EVERY configuration of every
-/// native target — target name -> configuration name -> resolution. The
-/// configuration list is enumerated from the project object graph, so a
-/// configuration that simply drops CODE_SIGN_ENTITLEMENTS still appears and
-/// is diagnosed by name as missing instead of silently passing. Lookup order
+/// Resolves the effective value of [settingKey] in EVERY configuration of
+/// every native target — target name -> configuration name -> resolution.
+/// The configuration list is enumerated from the project object graph, so a
+/// configuration that simply drops the setting still appears and is
+/// diagnosed by name as missing instead of silently passing. Lookup order
 /// follows Xcode: the direct buildSettings value wins; otherwise the
 /// baseConfigurationReference xcconfig chain is consulted. Values with
-/// unexpandable variables are indeterminate — never a silent pass.
-Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
+/// unexpandable variables are indeterminate — never a silent pass. Works
+/// for CODE_SIGN_ENTITLEMENTS, INFOPLIST_FILE and any other path setting.
+Map<String, Map<String, ConfigSettingResolution>> resolveSettingByConfig(
   Map<String, PbxObject> objects,
   Map<String, PbxObject> parents,
   String iosDir,
+  String settingKey,
 ) {
-  final result = <String, Map<String, EntitlementResolution>>{};
+  final result = <String, Map<String, ConfigSettingResolution>>{};
   for (final obj in objects.values.where((o) => o.isa == 'PBXNativeTarget')) {
     final name = obj.scalar('name');
     final listRef = RegExp('buildConfigurationList\\s*=\\s*([A-F0-9]{24})')
@@ -426,27 +430,27 @@ Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
       final config = objects[configId];
       if (config == null) continue;
       final configName = config.scalar('name') ?? configId;
-      EntitlementResolution resolution;
-      final direct = config.scalar('CODE_SIGN_ENTITLEMENTS');
+      ConfigSettingResolution resolution;
+      final direct = config.scalar(settingKey);
       final baseRefId = RegExp('baseConfigurationReference\\s*=\\s*([A-F0-9]{24})')
           .firstMatch(config.body)
           ?.group(1);
       if (direct != null) {
         final expanded = _expandEntitlementMacros(direct);
         resolution = expanded.contains(r'$(')
-            ? EntitlementResolution(
+            ? ConfigSettingResolution(
                 EntitlementStatus.indeterminate,
                 null,
                 'value "$direct" keeps unexpanded variables',
               )
-            : EntitlementResolution(EntitlementStatus.resolved, expanded);
+            : ConfigSettingResolution(EntitlementStatus.resolved, expanded);
       } else if (baseRefId != null) {
         final rel = resolvePbxDiskPath(objects, parents, baseRefId);
         final xcvalue = rel == null
             ? null
-            : _xcconfigEntitlements('$iosDir/$rel');
+            : _xcconfigSetting('$iosDir/$rel', settingKey);
         if (xcvalue == null) {
-          resolution = EntitlementResolution(
+          resolution = ConfigSettingResolution(
             EntitlementStatus.missing,
             null,
             'neither the configuration nor its xcconfig define it',
@@ -454,15 +458,15 @@ Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
         } else {
           final expanded = _expandEntitlementMacros(xcvalue);
           resolution = expanded.contains(r'$(')
-              ? EntitlementResolution(
+              ? ConfigSettingResolution(
                   EntitlementStatus.indeterminate,
                   null,
                   'xcconfig value "$xcvalue" keeps unexpanded variables',
                 )
-              : EntitlementResolution(EntitlementStatus.resolved, expanded);
+              : ConfigSettingResolution(EntitlementStatus.resolved, expanded);
         }
       } else {
-        resolution = EntitlementResolution(
+        resolution = ConfigSettingResolution(
           EntitlementStatus.missing,
           null,
           'no direct setting and no base xcconfig',
@@ -474,8 +478,12 @@ Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
   return result;
 }
 
-/// Whether the extension target actually compiles [widgetName].swift AND the
-/// compiled reference resolves to a file that exists on disk. Both wiring
+/// The disk path — relative to ios/ — of the [widgetName].swift the
+/// extension target actually compiles, or null when the target does not
+/// compile it. The path comes from the project object graph, never from
+/// convention: a consumer may legitimately compile
+/// `StepsWidget/custom/StepsWidget.swift`, and then THAT file is the one
+/// every other check must read. Both wiring
 /// styles are supported. Classic membership: the file appears in the
 /// target's PBXSourcesBuildPhase and its fileRef resolves through the group
 /// hierarchy to a real file — a reference repointed at `missing/` fails even
@@ -485,7 +493,7 @@ Map<String, Map<String, EntitlementResolution>> resolveEntitlementsByConfig(
 /// folder on disk, and a membership exception *linked to this very target*
 /// that names the file excludes it. A file that merely exists on disk never
 /// counts on its own.
-bool widgetSourcesCompiled(
+String? compiledWidgetSourcePath(
   Map<String, PbxObject> objects,
   String widgetName,
   String iosDir,
@@ -499,7 +507,7 @@ bool widgetSourcesCompiled(
       break;
     }
   }
-  if (widgetTarget == null) return false;
+  if (widgetTarget == null) return null;
   final swiftName = '$widgetName.swift';
 
   bool existsOnDisk(String relative) {
@@ -543,7 +551,17 @@ bool widgetSourcesCompiled(
         excluded = true;
       }
     }
-    if (!excluded) return true;
+    if (!excluded) {
+      final hit = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .firstWhere(
+            (f) => f.uri.pathSegments.last == swiftName,
+          );
+      final full = hit.path;
+      final prefix = '$iosDir/';
+      return full.startsWith(prefix) ? full.substring(prefix.length) : full;
+    }
   }
 
   // Classic explicit membership: the swift file in the sources phase, with
@@ -564,11 +582,20 @@ bool widgetSourcesCompiled(
       final leaf = name.split('/').last;
       if (leaf != swiftName) continue;
       final rel = resolvePbxDiskPath(objects, parents, fileRefId);
-      if (rel != null && existsOnDisk(rel)) return true;
+      if (rel != null && existsOnDisk(rel)) return rel;
     }
   }
-  return false;
+  return null;
 }
+
+/// Whether the extension target compiles [widgetName].swift — thin wrapper
+/// over [compiledWidgetSourcePath] for callers that only need the boolean.
+bool widgetSourcesCompiled(
+  Map<String, PbxObject> objects,
+  String widgetName,
+  String iosDir,
+) =>
+    compiledWidgetSourcePath(objects, widgetName, iosDir) != null;
 
 /// Result of linking a widget extension through the project object graph.
 final class PbxWidgetLink {
@@ -818,13 +845,24 @@ List<DoctorCheck> doctorChecks({
           _read(File('$root/ios/Runner.xcodeproj/project.pbxproj')) ?? '';
       final objects = parsePbxprojObjects(pbxText);
       final pbxParents = pbxParentGroups(objects);
-      final entitlementsConfigs =
-          resolveEntitlementsByConfig(objects, pbxParents, iosDir);
+      final entitlementsConfigs = resolveSettingByConfig(
+        objects,
+        pbxParents,
+        iosDir,
+        'CODE_SIGN_ENTITLEMENTS',
+      );
+      final infoPlistConfigs = resolveSettingByConfig(
+        objects,
+        pbxParents,
+        iosDir,
+        'INFOPLIST_FILE',
+      );
       // The App Group is a wiring-time choice — the reference host and real
       // consumers personalize it (the wiring script substitutes their own).
       // What makes the integration correct is CONSISTENCY on the real data
-      // path: Info.plist declares what the app-side plugin reads, the wired
-      // widget swift hardcodes what the extension reads, and the entitlements
+      // path: the EFFECTIVE Info.plist of each configuration declares what
+      // the app-side plugin reads, the actually compiled widget swift
+      // hardcodes what the extension reads, and the effective entitlements
       // of both targets must grant that one group. The generated
       // App.entitlements template only names the default.
       final appEntitlementsText =
@@ -833,13 +871,6 @@ List<DoctorCheck> doctorChecks({
         '<string>(group\\.[^<]+)</string>',
       ).firstMatch(appEntitlementsText);
       final templateGroup = groupMatch?.group(1);
-      final infoPlistForGroup =
-          _read(File('$root/ios/Runner/Info.plist')) ?? '';
-      final group = plistStringValue(
-            infoPlistForGroup,
-            'FlutterNativeWidgetsAppGroup',
-          ) ??
-          templateGroup;
 
       for (final name in pascal) {
         final widgetName = '${name}Widget';
@@ -855,25 +886,144 @@ List<DoctorCheck> doctorChecks({
                 : 'run `ruby <package>/tool/ios_wire_widget_extension.rb ios $widgetName <app-group>` as the generated ios/INTEGRATION.md describes',
           ),
         );
-        final sourcesOnDisk =
+        // The compiled swift path comes from the project object graph — a
+        // consumer compiling a customized copy at a non-conventional path
+        // is valid wiring, and THAT file is what the other checks read.
+        final compiledPath = compiledWidgetSourcePath(objects, widgetName, iosDir);
+        final conventionalOnDisk =
             File('$root/ios/$widgetName/$widgetName.swift').existsSync();
-        final compiled = widgetSourcesCompiled(objects, widgetName, iosDir);
         checks.add(
           DoctorCheck(
-            compiled,
+            compiledPath != null,
             'extension sources at ios/$widgetName/ belong to the target',
-            sourcesOnDisk
+            conventionalOnDisk
                 ? '$widgetName.swift exists but the target does not compile it — the project reference is missing, excluded from the target, or resolves to a path that does not exist; add it to the $widgetName target compile sources'
                 : 'copy the generated native/ios/$widgetName folder into ios/ (the wiring script does it)',
           ),
         );
-        if (group != null) {
-          // Entitlements must be the files the targets are actually configured
-          // with — follow CODE_SIGN_ENTITLEMENTS in the project, not
-          // conventional paths that may sit on disk unused. The host is the
-          // application target the extension embeds into (Runner by
-          // convention), never just any target.
-          final hostName = link.hostTargetName ?? 'Runner';
+        final hostName = link.hostTargetName ?? 'Runner';
+
+        // The EFFECTIVE Info.plist of the host target, per configuration —
+        // Xcode reads the file INFOPLIST_FILE points at in each
+        // configuration, so a per-configuration override silently decides
+        // which group and kind the app actually uses.
+        final plistGroups = <String, String?>{};
+        final plistFiles = <String, String>{};
+        final hostPlistConfigs = infoPlistConfigs[hostName];
+        if (hostPlistConfigs == null || hostPlistConfigs.isEmpty) {
+          checks.add(
+            DoctorCheck(
+              false,
+              '$hostName is configured with INFOPLIST_FILE',
+              'the host target has no configurations — re-run the ios wiring script',
+            ),
+          );
+        } else {
+          for (final entry in hostPlistConfigs.entries) {
+            final config = entry.key;
+            final resolution = entry.value;
+            if (resolution.status == EntitlementStatus.missing) {
+              checks.add(
+                DoctorCheck(
+                  false,
+                  '$hostName ($config) has INFOPLIST_FILE',
+                  'configuration $config of $hostName lacks INFOPLIST_FILE (${resolution.detail}) — set it in the project',
+                ),
+              );
+              continue;
+            }
+            if (resolution.status == EntitlementStatus.indeterminate) {
+              checks.add(
+                DoctorCheck(
+                  false,
+                  '$hostName ($config) Info.plist is determinable',
+                  'configuration $config of $hostName: ${resolution.detail} — use a literal path so the integration can be verified',
+                ),
+              );
+              continue;
+            }
+            final raw = resolution.path!;
+            final rel = raw.startsWith('./') ? raw.substring(2) : raw;
+            plistFiles[config] = rel;
+            final plistText = _read(File('$root/ios/$rel'));
+            if (plistText == null) {
+              checks.add(
+                DoctorCheck(
+                  false,
+                  '$hostName ($config) effective Info.plist ($rel) exists',
+                  'configuration $config of $hostName points INFOPLIST_FILE at $rel but no such file exists under ios/',
+                ),
+              );
+              continue;
+            }
+            final plistGroup = plistStringValue(
+              plistText,
+              'FlutterNativeWidgetsAppGroup',
+            );
+            final plistKind = plistStringValue(
+              plistText,
+              'FlutterNativeWidgetsWidgetKind',
+            );
+            plistGroups[config] = plistGroup;
+            checks.add(
+              DoctorCheck(
+                plistGroup != null &&
+                    plistGroup.startsWith('group.') &&
+                    plistKind == widgetName,
+                '$hostName ($config) Info.plist ($rel) declares the widget group and kind',
+                'in $rel: set FlutterNativeWidgetsAppGroup to the App Group of both targets (e.g. $templateGroup) and FlutterNativeWidgetsWidgetKind to $widgetName',
+              ),
+            );
+          }
+        }
+
+        // Consistency of the group across configurations: different values
+        // per configuration mean the app talks to different containers
+        // depending on how it was built.
+        final distinctGroups = plistGroups.values.whereType<String>().toSet();
+        String? effectiveGroup;
+        if (distinctGroups.length == 1) {
+          effectiveGroup = distinctGroups.single;
+        } else if (distinctGroups.length > 1) {
+          final detail = [
+            for (final entry in plistGroups.entries)
+              if (entry.value != null)
+                '${entry.key} (${plistFiles[entry.key]}): ${entry.value}',
+          ].join(', ');
+          checks.add(
+            DoctorCheck(
+              false,
+              'consistent FlutterNativeWidgetsAppGroup across configurations',
+              'the effective Info.plist disagrees per configuration — $detail; use one App Group everywhere',
+            ),
+          );
+        }
+
+        // The wired extension reads its own hardcoded group from the file
+        // the target ACTUALLY compiles — never a conventional path, since a
+        // customized copy may be the real one.
+        if (effectiveGroup != null && compiledPath != null) {
+          final wiredSwift = _read(File('$root/ios/$compiledPath')) ?? '';
+          final wiredGroup = RegExp(
+            'appGroup\\s*=\\s*"(group\\.[^"]+)"',
+          ).firstMatch(wiredSwift)?.group(1);
+          checks.add(
+            DoctorCheck(
+              wiredGroup == effectiveGroup,
+              'compiled $widgetName.swift ($compiledPath) appGroup matches the effective Info.plist',
+              wiredGroup == null
+                  ? 'the compiled $compiledPath declares no appGroup — copy the generated file again and personalize the group consistently'
+                  : 'the compiled extension uses $wiredGroup but the app reads $effectiveGroup — personalize BOTH to the same App Group',
+            ),
+          );
+        }
+
+        if (effectiveGroup != null) {
+          // Entitlements must be the files the targets are actually
+          // configured with — follow CODE_SIGN_ENTITLEMENTS in the project,
+          // not conventional paths that may sit on disk unused. EVERY
+          // configuration is enumerated, so dropping the setting from one
+          // is diagnosed by name.
           for (final target in [hostName, widgetName]) {
             final configs = entitlementsConfigs[target];
             if (configs == null || configs.isEmpty) {
@@ -886,9 +1036,6 @@ List<DoctorCheck> doctorChecks({
               );
               continue;
             }
-            // EVERY configuration of the target is enumerated, so dropping
-            // the setting from a single one (Debug, say) is diagnosed by
-            // name — a correct Release never excuses a broken Debug.
             for (final entry in configs.entries) {
               final resolution = entry.value;
               if (resolution.status == EntitlementStatus.missing) {
@@ -916,57 +1063,15 @@ List<DoctorCheck> doctorChecks({
               final entText = _read(File('$root/ios/$rel')) ?? '';
               checks.add(
                 DoctorCheck(
-                  entText.isNotEmpty && plistGrantsAppGroup(entText, group),
-                  '$target (${entry.key}) entitlements ($rel) grant the App Group $group',
-                  'configuration ${entry.key} of $target points at $rel — grant exactly $group there or fix CODE_SIGN_ENTITLEMENTS',
+                  entText.isNotEmpty &&
+                      plistGrantsAppGroup(entText, effectiveGroup),
+                  '$target (${entry.key}) entitlements ($rel) grant the App Group $effectiveGroup',
+                  'configuration ${entry.key} of $target points at $rel — grant exactly $effectiveGroup there or fix CODE_SIGN_ENTITLEMENTS',
                 ),
               );
             }
           }
         }
-        final infoPlistText =
-            _read(File('$root/ios/Runner/Info.plist')) ?? '';
-        final declaredGroup = plistStringValue(
-          infoPlistText,
-          'FlutterNativeWidgetsAppGroup',
-        );
-        checks.add(
-          DoctorCheck(
-            declaredGroup != null && declaredGroup.startsWith('group.'),
-            'Info.plist declares FlutterNativeWidgetsAppGroup',
-            'add the FlutterNativeWidgetsAppGroup key with the App Group of both targets (e.g. $templateGroup) to ios/Runner/Info.plist',
-          ),
-        );
-        // The wired extension reads its own hardcoded group — when it
-        // disagrees with the Info.plist the app and the widget land in
-        // different containers and updates never arrive.
-        if (declaredGroup != null && sourcesOnDisk) {
-          final wiredSwift =
-              _read(File('$root/ios/$widgetName/$widgetName.swift')) ?? '';
-          final wiredGroup = RegExp(
-            'appGroup\\s*=\\s*"(group\\.[^"]+)"',
-          ).firstMatch(wiredSwift)?.group(1);
-          checks.add(
-            DoctorCheck(
-              wiredGroup == declaredGroup,
-              '$widgetName.swift appGroup matches Info.plist ($declaredGroup)',
-              wiredGroup == null
-                  ? 'the wired $widgetName.swift declares no appGroup — copy the generated file again and personalize the group consistently'
-                  : 'the wired extension uses $wiredGroup but the app reads $declaredGroup — personalize BOTH to the same App Group',
-            ),
-          );
-        }
-        checks.add(
-          DoctorCheck(
-            plistStringValue(
-                  infoPlistText,
-                  'FlutterNativeWidgetsWidgetKind',
-                ) ==
-                widgetName,
-            'Info.plist declares FlutterNativeWidgetsWidgetKind',
-            'add the FlutterNativeWidgetsWidgetKind key with value $widgetName to ios/Runner/Info.plist',
-          ),
-        );
       }
     }
   }
@@ -1054,47 +1159,45 @@ bool volumeIgnoresCase(String dir) {
   });
 }
 
-/// Canonical identity of a destination path: absolute, `.`/`..` segments
-/// resolved lexically, symlinked existing ancestors resolved, and case
-/// folded when the volume ignores case. Two destinations with the same
-/// canonical identity are the same file, even spelled differently.
-String canonicalDestination(String path) {
+/// Canonical identity of a destination path, resolved in filesystem order:
+/// segments are walked left to right following symlinks as they are met, and
+/// `..` only ever pops an already symlink-free prefix — matching what the
+/// kernel does. `fixtures/parent/link/../x` where `link` points elsewhere
+/// therefore resolves inside the link target's parent, never lexically
+/// erases `link`. Case folds when the volume ignores case.
+String canonicalDestination(String path, {bool foldCase = true}) {
   final abs = File(path).absolute.path;
-  final segments = <String>[];
+  final resolved = <String>[];
   for (final seg in abs.split('/')) {
     if (seg.isEmpty || seg == '.') continue;
     if (seg == '..') {
-      if (segments.isNotEmpty) segments.removeLast();
+      // Safe: everything in [resolved] is already symlink-free because links
+      // are followed as they are encountered.
+      if (resolved.isNotEmpty) resolved.removeLast();
       continue;
     }
-    segments.add(seg);
+    resolved.add(seg);
+    final current = '/${resolved.join('/')}';
+    if (FileSystemEntity.typeSync(current, followLinks: false) ==
+        FileSystemEntityType.link) {
+      try {
+        final target = File(current).resolveSymbolicLinksSync();
+        resolved
+          ..clear()
+          ..addAll(target.split('/').where((c) => c.isNotEmpty));
+      } catch (_) {
+        // Broken link: keep the lexical component — nothing better exists.
+      }
+    }
   }
-  var normalized = '/${segments.join('/')}';
-  // Resolve symlinks of the deepest existing ancestor so aliases through
-  // links collapse to the real location.
-  var cursor = normalized;
-  final tail = <String>[];
-  while (cursor != '/' &&
-      FileSystemEntity.typeSync(cursor) == FileSystemEntityType.notFound) {
-    tail.insert(0, cursor.split('/').last);
-    cursor = cursor.substring(0, cursor.lastIndexOf('/'));
-    if (cursor.isEmpty) cursor = '/';
-  }
-  try {
-    final resolved = FileSystemEntity.typeSync(cursor) !=
-            FileSystemEntityType.notFound
-        ? File(cursor).resolveSymbolicLinksSync()
-        : cursor;
-    normalized = tail.isEmpty ? resolved : '$resolved/${tail.join('/')}';
-  } catch (_) {
-    // keep lexical normalization
-  }
+  var normalized = '/${resolved.join('/')}';
   final parent = normalized.substring(0, normalized.lastIndexOf('/'));
-  final probeDir = FileSystemEntity.typeSync(parent) ==
-          FileSystemEntityType.directory
-      ? parent
-      : (cursor != '/' ? cursor : '/');
-  if (FileSystemEntity.typeSync(probeDir) == FileSystemEntityType.directory &&
+  final probeDir =
+      FileSystemEntity.typeSync(parent) == FileSystemEntityType.directory
+          ? parent
+          : '/';
+  if (foldCase &&
+      FileSystemEntity.typeSync(probeDir) == FileSystemEntityType.directory &&
       volumeIgnoresCase(probeDir)) {
     normalized = normalized.toLowerCase();
   }
