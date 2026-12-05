@@ -13,6 +13,6 @@ const orderWidget = CounterWidgetDefinition(
   min: 0,
   max: 6,
   title: 'Pedido librería (ejemplo)',
-  displayTemplate: '{value}/6 · {status}',
+  displayTemplate: '{value}/6\n{status}',
   initialStatus: 'en preparación',
 );

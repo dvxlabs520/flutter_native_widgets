@@ -42,6 +42,12 @@ void main(List<String> args) {
       help:
           'applicationId package of the host app, used for the Kotlin sources.',
       defaultsTo: 'com.example.widgets',
+    )
+    ..addFlag(
+      'force',
+      negatable: false,
+      help: 'Overwrite artifacts that belong to a different widget id sharing '
+          'the same output base name. Without it, generation protects them.',
     );
 
   final parser = ArgParser()
@@ -55,11 +61,6 @@ void main(List<String> args) {
         ..addOption(
           'path',
           help: 'Definition file (default: lib/<name>_widget_definition.dart).',
-        )
-        ..addFlag(
-          'force',
-          negatable: false,
-          help: 'Overwrite an existing definition file.',
         )
         ..addFlag(
           'generate',
@@ -141,29 +142,78 @@ void main(List<String> args) {
         command['title'] as String? ?? name[0].toUpperCase() + name.substring(1);
     final path =
         command['path'] as String? ?? 'lib/${name}_widget_definition.dart';
-    final target = File(path);
-    if (target.existsSync() && !(command['force'] as bool)) {
+    // Validate every input and plan every destination before writing a single
+    // byte: a failed create leaves no files behind.
+    if (!widgetIdPattern.hasMatch(id)) {
       stderr.writeln(
-        'fnw create: $path already exists — not overwriting your edits. '
-        'Pass --force to replace it.',
+        "fnw create: malformed id '$id'; expected dotted identifier segments "
+        'like com.example.$name',
       );
+      exit(2);
+    }
+    final target = File(path);
+    final definitionContent = createTemplate(id: id, title: title);
+    // Full plan: the definition file plus every artifact generation would
+    // write. The template is extracted in memory — nothing on disk yet.
+    final plan = <String, String>{path: definitionContent};
+    if (command['generate'] as bool) {
+      final extraction = extractWidgets(definitionContent, path: path);
+      if (extraction.widgets.isEmpty || extraction.hasErrors) {
+        stderr.writeln('fnw create: internal error — the template itself does not analyze');
+        exit(1);
+      }
+      final outDir =
+          command['out'] as String? ?? '${target.parent.path}/generated';
+      final appGroup = command['app-group'] as String;
+      final androidPackage = command['android-package'] as String;
+      for (final w in extraction.widgets) {
+        final base = irBaseName(w.ir.id);
+        plan.addAll(
+          planWidgetArtifacts(
+            outDir: outDir,
+            base: base,
+            irJson: emitIrJson(w.ir),
+            controller: emitCounterController(w.ir),
+            nativeSources: {
+              for (final source in [
+                ...emitSwiftSources(w.ir, appGroup: appGroup),
+                ...emitKotlinSources(w.ir, packageName: androidPackage),
+              ])
+                source.relativePath: source.content,
+            },
+          ),
+        );
+      }
+    }
+    final conflicts = preflightConflicts(
+      plan,
+      force: command['force'] as bool,
+    );
+    if (conflicts.isNotEmpty) {
+      stderr.writeln(
+        'fnw create: refusing to overwrite existing files — nothing written:',
+      );
+      for (final c in conflicts) {
+        stderr.writeln('  $c');
+      }
       exit(1);
     }
-    target.parent.createSync(recursive: true);
-    target.writeAsStringSync(createTemplate(id: id, title: title));
+    // Everything planned and clear: write it all now.
+    for (final entry in plan.entries) {
+      final file = File(entry.key)..parent.createSync(recursive: true);
+      file.writeAsStringSync(entry.value);
+    }
     stdout.writeln('fnw: wrote $path');
-    if (!(command['generate'] as bool)) return;
-    exit(
-      _analyzeAndGenerate(
-        path: path,
-        analyzeOnly: false,
-        out: command['out'] as String?,
-        appGroup: command['app-group'] as String,
-        androidPackage: command['android-package'] as String,
-        customIds:
-            command.wasParsed('app-group') && command.wasParsed('android-package'),
-      ),
-    );
+    if (command['generate'] as bool) {
+      final outDir =
+          command['out'] as String? ?? '${target.parent.path}/generated';
+      stdout.writeln(
+        'fnw: generated ${plan.length - 1} artifacts in $outDir '
+        '(app-group=${command['app-group']} android-package=${command['android-package']}'
+        '${command.wasParsed('app-group') && command.wasParsed('android-package') ? '' : '  — defaults in use: set --app-group and --android-package for your app'})',
+      );
+    }
+    return;
   }
 
   if (command.rest.length != 1) {
@@ -179,6 +229,7 @@ void main(List<String> args) {
       androidPackage: command['android-package'] as String,
       customIds:
           command.wasParsed('app-group') && command.wasParsed('android-package'),
+      force: command['force'] as bool,
     ),
   );
 }
@@ -192,6 +243,7 @@ int _analyzeAndGenerate({
   required String appGroup,
   required String androidPackage,
   required bool customIds,
+  required bool force,
 }) {
   final file = File(path);
   if (!file.existsSync()) {
@@ -239,7 +291,37 @@ int _analyzeAndGenerate({
     return 0;
   }
 
-  final outDir = Directory(out ?? '${file.parent.path}/generated');
+  final outDirPath = out ?? '${file.parent.path}/generated';
+  // Widgets inside one generation must not collide with each other: two ids
+  // sharing the output base name would overwrite each other's artifacts.
+  final seenBases = <String, String>{};
+  for (final w in result.widgets) {
+    final base = irBaseName(w.ir.id);
+    final previous = seenBases[base];
+    if (previous != null && previous != w.ir.id) {
+      stderr.writeln(
+        'fnw: widgets "$previous" and "${w.ir.id}" share the output base name '
+        '"$base" — rename one widget so generation does not overwrite artifacts.',
+      );
+      return 1;
+    }
+    seenBases[base] = w.ir.id;
+  }
+  // Plan every destination before writing: refuse the whole run when any
+  // widget would overwrite artifacts of a different id sharing its base name.
+  for (final w in result.widgets) {
+    final collision = generationCollision(
+      outDir: outDirPath,
+      base: irBaseName(w.ir.id),
+      widgetId: w.ir.id,
+      force: force,
+    );
+    if (collision != null) {
+      stderr.writeln(collision);
+      return 1;
+    }
+  }
+  final outDir = Directory(outDirPath);
   outDir.createSync(recursive: true);
   // Print the effective configuration so consumers can spot identifiers that refer
   // to a different host.

@@ -75,7 +75,8 @@
         "key",
         "ios",
         "android",
-        "statusKey"
+        "statusKey",
+        "snapshotKey"
       ],
       "properties": {
         "key": {
@@ -107,8 +108,13 @@
         },
         "statusKey": {
           "type": "string",
-          "description": "Sibling key holding the independent status text, `<key>__status`.",
-          "pattern": "__status$"
+          "description": "Key holding the independent status text: fnw:status:<id>. The fnw: prefix cannot collide with a valid widget id.",
+          "pattern": "^fnw:status:.+"
+        },
+        "snapshotKey": {
+          "type": "string",
+          "description": "Key holding the native rendering snapshot: fnw:snapshot:<id>.",
+          "pattern": "^fnw:snapshot:.+"
         }
       },
       "additionalProperties": false

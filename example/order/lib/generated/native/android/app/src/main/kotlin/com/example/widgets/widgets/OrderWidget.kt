@@ -44,7 +44,7 @@ class OrderWidget : GlanceAppWidget() {
     private fun Content(context: Context) {
         val glanceState = currentState<Preferences>()
         val snapshotJson = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            .getString("flutter_native_widgets.order__snapshot", null)
+            .getString("fnw:snapshot:flutter_native_widgets.order", null)
         val snapshot = snapshotJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         fun snapLong(name: String): Long? =
             snapshot?.takeIf { it.has(name) }?.getLong(name)
@@ -53,9 +53,9 @@ class OrderWidget : GlanceAppWidget() {
         val value = glanceState[longPreferencesKey("flutter_native_widgets.order")]
             ?: snapLong("value")
             ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.order", INITIAL_VALUE)
-        val status = glanceState[stringPreferencesKey("flutter_native_widgets.order__status")]
+        val status = glanceState[stringPreferencesKey("fnw:status:flutter_native_widgets.order")]
             ?: snapString("status")
-            ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString("flutter_native_widgets.order__status", INITIAL_STATUS) ?: INITIAL_STATUS
+            ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString("fnw:status:flutter_native_widgets.order", INITIAL_STATUS) ?: INITIAL_STATUS
         val size = LocalSize.current
         val compact = size.height < 110.dp || size.width < 150.dp
         Column(
@@ -67,14 +67,21 @@ class OrderWidget : GlanceAppWidget() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "$value/6 · $status",
+                text = "$value/6",
                 style = TextStyle(fontSize = if (compact) 24.sp else 48.sp, fontWeight = FontWeight.Bold).copy(color = GlanceTheme.colors.onSurface),
                 maxLines = 1,
             )
+            if (status.isNotEmpty()) {
+                Text(
+                text = "$status",
+                style = TextStyle(fontSize = if (compact) 11.sp else 14.sp).copy(color = GlanceTheme.colors.onSurface),
+                maxLines = 3,
+            )
+            }
             Text(
                 text = "Pedido librería (ejemplo)",
                 style = TextStyle(fontSize = if (compact) 11.sp else 14.sp).copy(color = GlanceTheme.colors.onSurface),
-                maxLines = 2,
+                maxLines = 3,
             )
         }
     }
@@ -82,7 +89,7 @@ class OrderWidget : GlanceAppWidget() {
     companion object {
         const val PREFS_FILE = "flutter_native_widgets"
         const val KEY_VALUE = "flutter_native_widgets.order"
-        const val KEY_STATUS = "flutter_native_widgets.order__status"
+        const val KEY_STATUS = "fnw:status:flutter_native_widgets.order"
         const val INITIAL_VALUE: Long = 0L
         const val INITIAL_STATUS: String = "en preparación"
     }

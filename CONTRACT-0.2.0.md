@@ -19,15 +19,26 @@ definition's `initialStatus` (or the empty string). Display templates may
 interpolate `{status}` like any other field; widgets whose template never
 mentions it reserve no layout space for it.
 
+### Template newline semantics
+
+A real newline in `displayTemplate` divides the rendered node into independent
+lines: the first keeps the node style (display), subsequent lines render as
+adaptive captions (limited to three lines, scaling down as needed), and a
+later line that is a pure reference to an empty string field collapses. This
+is template semantics, not an IR schema change.
+
 ### Intermediate representation (irVersion 2)
 
 - `irVersion` is `2`. The v2 schema is
   [contract/widget-ir.schema.json](contract/widget-ir.schema.json); the
   historical v1 schema is preserved as
   [contract/widget-ir-0.1.schema.json](contract/widget-ir-0.1.schema.json).
-- `storage` gains a required `statusKey` of the form `<key>__status`. The value
-  key itself is unchanged, so widgets installed by 0.1.0 keep their data with
-  no migration.
+- `storage` gains required `statusKey` and `snapshotKey`, of the form
+  `fnw:status:<id>` and `fnw:snapshot:<id>`. The `fnw:` prefix cannot collide
+  with any valid widget id (ids are dotted identifier segments), so a widget
+  legitimately named e.g. `app.steps__status` keeps its own keys untouched.
+  The value key itself is unchanged, so widgets installed by 0.1.0 keep their
+  data with no migration.
 - `update` names the channel `CounterHostApi.updateState` with arguments
   `['id', 'value', 'status']`.
 

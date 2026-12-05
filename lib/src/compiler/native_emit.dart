@@ -38,7 +38,7 @@ String _camel(String name) {
 String _storageKey(WidgetIr ir, IrField field) {
   final key = ir.storage['key']! as String;
   if (field == ir.fields.first) return key;
-  if (field.name == 'status' && field.type == IrFieldType.text) return '${key}__status';
+  if (field.name == 'status' && field.type == IrFieldType.text) return 'fnw:status:$key';
   return '$key.${field.name}';
 }
 
@@ -84,6 +84,28 @@ List<({String? literal, String? field})> _textParts(IrNode node) {
     return parts;
   }
   return [(literal: (props['text'] as String?) ?? '', field: null)];
+}
+
+/// Splits a text node into one node per template line. A `\\n` in the template
+/// gives each line its own adaptive space: the first keeps the node style and
+/// the rest render as caption lines, so a long status never squeezes the value.
+List<IrNode> _splitLines(IrNode node) {
+  if (node.type != 'text') return [node];
+  final template = node.props['template'];
+  if (template is! String || !template.contains('\n')) return [node];
+  final lines = template.split('\n');
+  final pattern = RegExp(r'\{([A-Za-z_]\w*)\}');
+  return [
+    for (var i = 0; i < lines.length; i++)
+      IrNode(
+        type: 'text',
+        props: {
+          'template': lines[i],
+          'style': i == 0 ? node.props['style'] : 'caption',
+        },
+        refs: pattern.allMatches(lines[i]).map((m) => m.group(1)!).toList(),
+      ),
+  ];
 }
 
 void _checkSupported(IrNode node) {
@@ -156,7 +178,7 @@ String _swiftNode(IrNode node, WidgetIr ir, String indent) {
       final lines = 'Text("${_swiftTextExpression(node, ir)}")\n'
           '$indent  ${_swiftFont(style)}\n'
           '$indent  .minimumScaleFactor(0.6)\n'
-          "$indent  .lineLimit(${style == 'display' ? 1 : 2})";
+          "$indent  .lineLimit(${style == 'display' ? 1 : 3})";
       final pure = _pureStringField(node, ir);
       if (pure != null) {
         return '${indent}if !entry.$pure.isEmpty {\n'
@@ -170,6 +192,7 @@ String _swiftNode(IrNode node, WidgetIr ir, String indent) {
     case 'row':
       final container = node.type == 'column' ? 'VStack' : 'HStack';
       final children = node.children
+          .expand(_splitLines)
           .map((c) => _swiftNode(c, ir, '$indent  '))
           .join('\n');
       return '$indent$container {\n$children\n$indent}';
@@ -200,32 +223,36 @@ List<NativeSourceFile> emitSwiftSources(WidgetIr ir, {required String appGroup})
       .where((f) => f == fields.first || (f.name == 'status' && f.type == IrFieldType.text))
       .map((f) => f.name)
       .toSet();
+  // FNW-COHERENCE-READER: every field derives from ONE capture of the App Group
+  // domain taken per entry. Coherence rules: with a snapshot present in that
+  // capture, a missing field means its initial value; without any snapshot, the
+  // numeric field resolves through the 0.1.0 legacy key of the same capture and
+  // every other field uses its initial. Since the writer publishes the complete
+  // snapshot before the legacy mirrors, no captured generation can produce a
+  // value/status pair that never existed.
   final readers = fields.map((f) {
     final key = _storageKey(ir, f);
-    // The provider reads the snapshot once per entry and passes it in, so the
-    // value and the status always come from the same write. Fields outside the
-    // snapshot keep their individual key. The legacy fallback covers data written
-    // by 0.1.0 clients, which have no snapshot.
     if (snapAwareNames.contains(f.name)) {
       final snapExtract = f.type == IrFieldType.integer
-          ? '(snap?["${f.name}"] as? NSNumber)?.int64Value'
-          : 'snap?["${f.name}"] as? String';
-      final legacyExtract = f.type == IrFieldType.integer
-          ? '(defaults?.object(forKey: "${_escapeSwiftLiteral(key)}") as? NSNumber)?.int64Value'
-          : 'defaults?.object(forKey: "${_escapeSwiftLiteral(key)}") as? String';
-      final converted = f.type == IrFieldType.integer ? '.map(Int.init)' : '';
+          ? '((snap["${f.name}"] as? NSNumber)?.int64Value).map(Int.init)'
+          : 'snap["${f.name}"] as? String';
+      final legacyLine = f.type == IrFieldType.integer
+          ? 'return ((domain["${_escapeSwiftLiteral(key)}"] as? NSNumber)?.int64Value).map(Int.init) ?? initial${_pascal(f.name)}'
+          : 'return initial${_pascal(f.name)}';
       return '''
-  private func read${_pascal(f.name)}(snap: [String: Any]?) -> ${_swiftType(f)} {
-    let defaults = UserDefaults(suiteName: appGroup)
-    if let v = ($snapExtract)$converted {
-      return v
+  private func read${_pascal(f.name)}(domain: [String: Any], snap: [String: Any]?) -> ${_swiftType(f)} {
+    if let snap {
+      return $snapExtract ?? initial${_pascal(f.name)}
     }
-    return ($legacyExtract)$converted ?? initial${_pascal(f.name)}
+    $legacyLine
   }''';
     }
+    final genericExtract = f.type == IrFieldType.integer
+        ? '((domain["${_escapeSwiftLiteral(key)}"] as? NSNumber)?.int64Value).map(Int.init)'
+        : 'domain["${_escapeSwiftLiteral(key)}"] as? ${_swiftType(f)}';
     return '''
-  private func read${_pascal(f.name)}(snap: [String: Any]?) -> ${_swiftType(f)} {
-    UserDefaults(suiteName: appGroup)?.object(forKey: "${_escapeSwiftLiteral(key)}") as? ${_swiftType(f)} ?? initial${_pascal(f.name)}
+  private func read${_pascal(f.name)}(domain: [String: Any], snap: [String: Any]?) -> ${_swiftType(f)} {
+    $genericExtract ?? initial${_pascal(f.name)}
   }''';
   }).join('\n\n');
   final initialConsts = fields
@@ -233,6 +260,15 @@ List<NativeSourceFile> emitSwiftSources(WidgetIr ir, {required String appGroup})
           'private let initial${_pascal(f.name)}: ${_swiftType(f)} = ${_swiftLiteral(f)}')
       .join('\n');
   final body = _swiftNode(ir.layout, ir, '      ');
+  final currentEntryFunc = '''
+  private func currentEntry() -> ${_pascal(base)}Entry {
+    // One capture of the whole domain: every field below comes from the same
+    // persisted generation, so no mid-read write can mix versions.
+    let domain = UserDefaults(suiteName: appGroup)?.dictionaryRepresentation() ?? [:]
+    let snap = domain["fnw:snapshot:${_escapeSwiftLiteral(rootKey)}"] as? [String: Any]
+    return ${_pascal(base)}Entry(date: .now, ${fields.map((f) => '${f.name}: read${_pascal(f.name)}(domain: domain, snap: snap)').join(', ')})
+  }
+''';
 
   final swift = '''
 import WidgetKit
@@ -262,12 +298,14 @@ struct ${_pascal(base)}Provider: TimelineProvider {
     completion(Timeline(entries: [currentEntry()], policy: .never))
   }
 
-  private func currentEntry() -> ${_pascal(base)}Entry {
-    let snap = UserDefaults(suiteName: appGroup)?.object(forKey: "${_escapeSwiftLiteral(rootKey)}__snapshot") as? [String: Any]
-    return ${_pascal(base)}Entry(date: .now, ${fields.map((f) => '${f.name}: read${_pascal(f.name)}(snap: snap)').join(', ')})
-  }
 
+// FNW-COHERENCE-READER-BEGIN
 $readers
+// FNW-COHERENCE-READER-END
+
+// FNW-COHERENCE-ENTRY-BEGIN
+$currentEntryFunc
+// FNW-COHERENCE-ENTRY-END
 }
 
 struct ${_pascal(base)}WidgetEntryView: View {
@@ -471,7 +509,7 @@ String _kotlinNode(IrNode node, WidgetIr ir, String indent, Map<String, String> 
       final lines = 'Text(\n'
           '$indent    text = "${_kotlinTextExpression(node, ir, vars)}",\n'
           '$indent    style = ${_kotlinTextStyle(style)}.copy(color = GlanceTheme.colors.onSurface),\n'
-          '$indent    maxLines = ${style == 'display' ? 1 : 2},\n'
+          '$indent    maxLines = ${style == 'display' ? 1 : 3},\n'
           '$indent)';
       if (pure != null) {
         return '${indent}if (${vars[pure]}.isNotEmpty()) {\n'
@@ -485,6 +523,7 @@ String _kotlinNode(IrNode node, WidgetIr ir, String indent, Map<String, String> 
     case 'row':
       final container = node.type == 'column' ? 'Column' : 'Row';
       final children = node.children
+          .expand(_splitLines)
           .map((c) => _kotlinNode(c, ir, '$indent    ', vars))
           .join('\n');
       final alignment = node.type == 'column'
@@ -558,7 +597,7 @@ List<NativeSourceFile> emitKotlinSources(WidgetIr ir, {required String packageNa
       ? '        val glanceState = currentState<Preferences>()'
       : '        val glanceState = currentState<Preferences>()\n'
           '        val snapshotJson = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)\n'
-          '            .getString("${_escapeKotlinLiteral(rootKey)}__snapshot", null)\n'
+          '            .getString("fnw:snapshot:${_escapeKotlinLiteral(rootKey)}", null)\n'
           '        val snapshot = snapshotJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }\n'
           '        fun snapLong(name: String): Long? =\n'
           '            snapshot?.takeIf { it.has(name) }?.getLong(name)\n'
@@ -659,7 +698,7 @@ class $receiver : GlanceAppWidgetReceiver() {
         // instance so each recomposition reads the latest value.
         @JvmStatic
         fun applyUpdate(context: Context, key: String, value: Long) {
-            applyStateUpdate(context, key, value, "\${key}__status", null)
+            applyStateUpdate(context, key, value, "fnw:status:\${key}", null)
         }
 
         // Glance state is the coherent pair the composition reads first. Missing
@@ -674,7 +713,7 @@ class $receiver : GlanceAppWidgetReceiver() {
             status: String?,
         ) {
             val prefs = context.getSharedPreferences($widget.PREFS_FILE, Context.MODE_PRIVATE)
-            val effStatusKey = statusKey ?: "\${key}__status"
+            val effStatusKey = statusKey ?: "fnw:status:\${key}"
             val finalValue = value ?: if (prefs.contains(key)) prefs.getLong(key, 0) else null
             val finalStatus = status ?: prefs.getString(effStatusKey, null)
             runBlocking {

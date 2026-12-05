@@ -31,7 +31,7 @@ abstract class CounterHostApi {
   /// Atomically persists the state pieces given for widget [id] and requests
   /// a single refresh. A null [value] or [status] leaves the previously
   /// stored piece untouched; at least one of them must be non-null. The
-  /// status text lives in the sibling key `<id>__status`.
+  /// status text lives in the key `fnw:status:<id>`.
   ///
   /// Reports an error if shared storage is unavailable or the write fails.
   @async

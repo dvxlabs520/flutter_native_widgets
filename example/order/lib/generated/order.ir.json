@@ -23,7 +23,7 @@
       {
         "type": "text",
         "props": {
-          "template": "{value}/6 · {status}",
+          "template": "{value}/6\n{status}",
           "style": "display"
         },
         "refs": [
@@ -57,6 +57,7 @@
     "android": {
       "container": "sharedPreferences"
     },
-    "statusKey": "flutter_native_widgets.order__status"
+    "statusKey": "fnw:status:flutter_native_widgets.order",
+    "snapshotKey": "fnw:snapshot:flutter_native_widgets.order"
   }
 }

@@ -123,8 +123,8 @@ final class WidgetIr {
           min: min,
           max: max,
         ),
-        // Independent status text, persisted in the sibling native key
-        // `<id>__status`. Always declared: templates reference it as
+        // Independent status text, persisted in the native key
+        // `fnw:status:<id>`. Always declared: templates reference it as
         // `{status}` like any other field; widgets that never mention it
         // reserve no layout space (the template drives the nodes).
         IrField(
@@ -163,7 +163,8 @@ final class WidgetIr {
         'key': id,
         'ios': const {'container': 'appGroupUserDefaults'},
         'android': const {'container': 'sharedPreferences'},
-        'statusKey': '${id}__status',
+        'statusKey': 'fnw:status:$id',
+        'snapshotKey': 'fnw:snapshot:$id',
       },
     );
   }

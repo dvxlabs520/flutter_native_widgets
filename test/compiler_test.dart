@@ -126,6 +126,38 @@ const w = CounterWidgetDefinition(id: 'counter', initialValue: 0, type: CounterV
     });
   });
 
+    test('storage keys are fnw-prefixed and belong to the widget id', () {
+      final ir = extractWidgets(validDeclaration).widgets.single.ir;
+      final storage = ir.storage;
+      expect(storage['statusKey'], 'fnw:status:flutter_native_widgets.counter');
+      expect(storage['snapshotKey'], 'fnw:snapshot:flutter_native_widgets.counter');
+      expect(validateIr(ir), isEmpty);
+    });
+
+    test('an id ending in __status stays valid and its keys do not collide', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.steps__status', initialValue: 0, type: CounterValueType.integer);
+''');
+      expect(result.diagnostics, isEmpty);
+      final ir = result.widgets.single.ir;
+      expect(ir.storage['key'], 'app.steps__status');
+      expect(ir.storage['statusKey'], 'fnw:status:app.steps__status');
+      // The status key of a sibling id can never alias this widget's own key.
+      expect(ir.storage['statusKey'], isNot(ir.storage['key']));
+    });
+
+    test('hostile initialStatus literals emit valid escaped Dart', () {
+      final result = extractWidgets(
+        "const w = CounterWidgetDefinition(\n"
+        "  id: 'app.counter', initialValue: 0, type: CounterValueType.integer,\n"
+        "  initialStatus: 'Cuesta \\\$5\\ny \\\\o\\' m\\u00e1s');\n",
+      );
+      expect(result.diagnostics, isEmpty);
+      final controller = emitCounterController(result.widgets.single.ir);
+      expect(controller, contains(r"initialStatus = 'Cuesta \$5\ny \\o\' más';"));
+    });
+
     test('extracts initialStatus into the IR status field', () {
       final result = extractWidgets('''
 const w = CounterWidgetDefinition(
@@ -137,7 +169,7 @@ const w = CounterWidgetDefinition(
       final status = ir.fields.singleWhere((f) => f.name == 'status');
       expect(status.initial, 'en marcha');
       expect(ir.toJson()['update'], containsPair('channel', 'CounterHostApi.updateState'));
-      expect(ir.toJson()['storage'], containsPair('statusKey', 'app.counter__status'));
+      expect(ir.toJson()['storage'], containsPair('statusKey', 'fnw:status:app.counter'));
     });
 
     test('accepts {status} references in display templates', () {
@@ -158,7 +190,7 @@ const w = CounterWidgetDefinition(
       expect(json1, contains('"irVersion": 2'));
       expect(json1, contains('"kind": "counter"'));
       expect(json1, contains('"key": "flutter_native_widgets.counter"'));
-      expect(json1, contains('"statusKey": "flutter_native_widgets.counter__status"'));
+      expect(json1, contains('"statusKey": "fnw:status:flutter_native_widgets.counter"'));
 
       final controller = emitCounterController(ir);
       expect(controller, contains('final class CounterWidgetController'));

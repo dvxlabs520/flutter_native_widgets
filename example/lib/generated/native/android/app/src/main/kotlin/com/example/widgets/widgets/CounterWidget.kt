@@ -44,7 +44,7 @@ class CounterWidget : GlanceAppWidget() {
     private fun Content(context: Context) {
         val glanceState = currentState<Preferences>()
         val snapshotJson = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            .getString("flutter_native_widgets.counter__snapshot", null)
+            .getString("fnw:snapshot:flutter_native_widgets.counter", null)
         val snapshot = snapshotJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         fun snapLong(name: String): Long? =
             snapshot?.takeIf { it.has(name) }?.getLong(name)
@@ -53,9 +53,9 @@ class CounterWidget : GlanceAppWidget() {
         val value = glanceState[longPreferencesKey("flutter_native_widgets.counter")]
             ?: snapLong("value")
             ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getLong("flutter_native_widgets.counter", INITIAL_VALUE)
-        val status = glanceState[stringPreferencesKey("flutter_native_widgets.counter__status")]
+        val status = glanceState[stringPreferencesKey("fnw:status:flutter_native_widgets.counter")]
             ?: snapString("status")
-            ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString("flutter_native_widgets.counter__status", INITIAL_STATUS) ?: INITIAL_STATUS
+            ?: context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).getString("fnw:status:flutter_native_widgets.counter", INITIAL_STATUS) ?: INITIAL_STATUS
         val size = LocalSize.current
         val compact = size.height < 110.dp || size.width < 150.dp
         Column(
@@ -74,7 +74,7 @@ class CounterWidget : GlanceAppWidget() {
             Text(
                 text = "Contador",
                 style = TextStyle(fontSize = if (compact) 11.sp else 14.sp).copy(color = GlanceTheme.colors.onSurface),
-                maxLines = 2,
+                maxLines = 3,
             )
         }
     }
@@ -82,7 +82,7 @@ class CounterWidget : GlanceAppWidget() {
     companion object {
         const val PREFS_FILE = "flutter_native_widgets"
         const val KEY_VALUE = "flutter_native_widgets.counter"
-        const val KEY_STATUS = "flutter_native_widgets.counter__status"
+        const val KEY_STATUS = "fnw:status:flutter_native_widgets.counter"
         const val INITIAL_VALUE: Long = 0L
         const val INITIAL_STATUS: String = "en marcha"
     }

@@ -20,8 +20,11 @@ class FakeBridge extends FlutterNativeWidgetsPlatform {
     updates.add('$id=$value');
   }
 
+  bool failStateWrites = false;
+
   @override
   Future<void> updateWidgetState(String id, int? value, String? status) async {
+    if (failStateWrites) throw StateError('bridge no disponible');
     // Atomic write: both pieces land before either is observable.
     if (value != null) {
       values[id] = value;
@@ -634,5 +637,20 @@ void main() {
     final wid = OrderWidgetController.widgetId;
     expect(bridge.values[wid], 4);
     expect(bridge.statuses[wid], 'casi listo');
+  });
+
+  test('markStatus con escritura fallida no cambia la nota visible', () async {
+    await preparation.restore();
+    await preparation.applySampleSeed();
+    bridge.failStateWrites = true;
+    final wid = OrderWidgetController.widgetId;
+    final before = bridge.statuses[wid];
+    final noteBefore = preparation.statusNote;
+    await expectLater(
+      preparation.markStatus('listo para recoger'),
+      throwsStateError,
+    );
+    expect(preparation.statusNote, noteBefore);
+    expect(bridge.statuses[wid], before);
   });
 }

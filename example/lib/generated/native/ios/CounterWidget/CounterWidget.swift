@@ -27,26 +27,33 @@ struct CounterProvider: TimelineProvider {
     completion(Timeline(entries: [currentEntry()], policy: .never))
   }
 
+
+// FNW-COHERENCE-READER-BEGIN
+  private func readValue(domain: [String: Any], snap: [String: Any]?) -> Int {
+    if let snap {
+      return ((snap["value"] as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
+    }
+    return ((domain["flutter_native_widgets.counter"] as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
+  }
+
+  private func readStatus(domain: [String: Any], snap: [String: Any]?) -> String {
+    if let snap {
+      return snap["status"] as? String ?? initialStatus
+    }
+    return initialStatus
+  }
+// FNW-COHERENCE-READER-END
+
+// FNW-COHERENCE-ENTRY-BEGIN
   private func currentEntry() -> CounterEntry {
-    let snap = UserDefaults(suiteName: appGroup)?.object(forKey: "flutter_native_widgets.counter__snapshot") as? [String: Any]
-    return CounterEntry(date: .now, value: readValue(snap: snap), status: readStatus(snap: snap))
+    // One capture of the whole domain: every field below comes from the same
+    // persisted generation, so no mid-read write can mix versions.
+    let domain = UserDefaults(suiteName: appGroup)?.dictionaryRepresentation() ?? [:]
+    let snap = domain["fnw:snapshot:flutter_native_widgets.counter"] as? [String: Any]
+    return CounterEntry(date: .now, value: readValue(domain: domain, snap: snap), status: readStatus(domain: domain, snap: snap))
   }
 
-  private func readValue(snap: [String: Any]?) -> Int {
-    let defaults = UserDefaults(suiteName: appGroup)
-    if let v = ((snap?["value"] as? NSNumber)?.int64Value).map(Int.init) {
-      return v
-    }
-    return ((defaults?.object(forKey: "flutter_native_widgets.counter") as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
-  }
-
-  private func readStatus(snap: [String: Any]?) -> String {
-    let defaults = UserDefaults(suiteName: appGroup)
-    if let v = (snap?["status"] as? String) {
-      return v
-    }
-    return (defaults?.object(forKey: "flutter_native_widgets.counter__status") as? String) ?? initialStatus
-  }
+// FNW-COHERENCE-ENTRY-END
 }
 
 struct CounterWidgetEntryView: View {
@@ -61,7 +68,7 @@ struct CounterWidgetEntryView: View {
         Text("Contador")
           .font(.caption)
           .minimumScaleFactor(0.6)
-          .lineLimit(2)
+          .lineLimit(3)
       }
       .accessibilityElement(children: .combine)
   }

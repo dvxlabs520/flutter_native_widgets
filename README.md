@@ -26,7 +26,9 @@ flutter run
 When your own app receives an order update, pass the new total to the generated controller. It saves the value on the device and requests a widget refresh. See the [book order example](example/order/README.md).
 
 ```dart
-await const OrderWidgetController().update(4);
+const order = OrderWidgetController();
+await order.update(4, status: 'Almost ready');
+await order.updateStatus('Ready for pickup'); // The count stays at 4.
 ```
 
 ## Create a widget in one step
@@ -51,7 +53,7 @@ const counterWidget = CounterWidgetDefinition(
   min: 0,
   max: 99,
   title: 'Counter',
-  displayTemplate: '{value} · {status}',
+  displayTemplate: '{value}\n{status}',
   initialStatus: 'ready',
 );
 ```

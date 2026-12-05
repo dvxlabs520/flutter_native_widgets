@@ -108,5 +108,55 @@ List<Diagnostic> validateIr(WidgetIr ir) {
   }
 
   checkNode(ir.layout, 'layout');
+
+  // Contract checks for irVersion 2 (CONTRACT-0.2.0.md): storage keys belong to
+  // the widget id, the status field is a string, and the update channel is the
+  // atomic state write.
+  if (WidgetIr.version >= 2) {
+    final storage = ir.storage;
+    final expectedStatus = 'fnw:status:${ir.id}';
+    if (storage['statusKey'] != expectedStatus) {
+      diagnostics.add(
+        Diagnostic(
+          'FNW009',
+          "storage.statusKey must be '$expectedStatus' for widget '${ir.id}'",
+        ),
+      );
+    }
+    final expectedSnapshot = 'fnw:snapshot:${ir.id}';
+    if (storage['snapshotKey'] != expectedSnapshot) {
+      diagnostics.add(
+        Diagnostic(
+          'FNW009',
+          "storage.snapshotKey must be '$expectedSnapshot' for widget '${ir.id}'",
+        ),
+      );
+    }
+    if (storage['key'] != ir.id) {
+      diagnostics.add(
+        Diagnostic(
+          'FNW009',
+          "storage.key must be the widget id '${ir.id}'",
+        ),
+      );
+    }
+    final update = ir.update;
+    if (update['channel'] != 'CounterHostApi.updateState' ||
+        (update['arguments'] as List?)?.join(',') != 'id,value,status') {
+      diagnostics.add(
+        Diagnostic(
+          'FNW009',
+          "irVersion 2 update channel must be CounterHostApi.updateState with arguments [id, value, status]",
+        ),
+      );
+    }
+    final statusFields = ir.fields.where((f) => f.name == 'status');
+    if (statusFields.isNotEmpty &&
+        statusFields.first.type != IrFieldType.text) {
+      diagnostics.add(
+        Diagnostic('FNW009', "field 'status' must be of type string"),
+      );
+    }
+  }
   return diagnostics;
 }

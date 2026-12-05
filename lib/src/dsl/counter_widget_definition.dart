@@ -51,6 +51,11 @@ final class CounterWidgetDefinition {
   /// counter placeholder — e.g. `'Order (demo): {value}/6'`. When null the
   /// widget renders the bare value. References in the template are validated
   /// against the declared fields by `fnw analyze`.
+  ///
+  /// A real newline in the template splits the widget layout into
+  /// independent lines: the first keeps the display style and the rest are
+  /// rendered as adaptive captions — e.g. `'{value}/6\n{status}'` shows the
+  /// counter large with the status text below it.
   final String? displayTemplate;
 
   /// Optional status text independent of the counter value — e.g.

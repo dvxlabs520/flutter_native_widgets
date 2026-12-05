@@ -19,7 +19,7 @@ class OrderWidgetReceiver : GlanceAppWidgetReceiver() {
         // instance so each recomposition reads the latest value.
         @JvmStatic
         fun applyUpdate(context: Context, key: String, value: Long) {
-            applyStateUpdate(context, key, value, "${key}__status", null)
+            applyStateUpdate(context, key, value, "fnw:status:${key}", null)
         }
 
         // Glance state is the coherent pair the composition reads first. Missing
@@ -34,7 +34,7 @@ class OrderWidgetReceiver : GlanceAppWidgetReceiver() {
             status: String?,
         ) {
             val prefs = context.getSharedPreferences(OrderWidget.PREFS_FILE, Context.MODE_PRIVATE)
-            val effStatusKey = statusKey ?: "${key}__status"
+            val effStatusKey = statusKey ?: "fnw:status:${key}"
             val finalValue = value ?: if (prefs.contains(key)) prefs.getLong(key, 0) else null
             val finalStatus = status ?: prefs.getString(effStatusKey, null)
             runBlocking {

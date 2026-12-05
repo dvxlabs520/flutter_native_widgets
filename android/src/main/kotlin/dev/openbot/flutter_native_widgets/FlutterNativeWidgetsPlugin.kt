@@ -40,7 +40,7 @@ class FlutterNativeWidgetsPlugin :
         current.getString(snapshotKey(id), null)?.let { existing ->
             val snapshot = try { org.json.JSONObject(existing) } catch (e: Exception) { null }
             if (snapshot != null) {
-                snapshot.put("v", value)
+                snapshot.put("value", value)
                 editor.putString(snapshotKey(id), snapshot.toString())
             }
         }
@@ -83,8 +83,8 @@ class FlutterNativeWidgetsPlugin :
         // value, so it can never mix generations even if a write lands between
         // two reads.
         val snapshot = org.json.JSONObject()
-        if (snapValue != null) snapshot.put("v", snapValue)
-        if (snapStatus != null) snapshot.put("s", snapStatus)
+        if (snapValue != null) snapshot.put("value", snapValue)
+        if (snapStatus != null) snapshot.put("status", snapStatus)
         if (snapshot.length() > 0) editor.putString(snapshotKey(id), snapshot.toString())
         // One atomic commit: the widget never reads a value/status mix from
         // different versions.
@@ -208,8 +208,8 @@ class FlutterNativeWidgetsPlugin :
         const val PREFS_FILE = "flutter_native_widgets"
         const val GLANCE_RECEIVER_METADATA = "dev.openbot.flutter_native_widgets.GLANCE_RECEIVER"
 
-        fun statusKey(id: String) = "${id}__status"
+        fun statusKey(id: String) = "fnw:status:$id"
 
-        fun snapshotKey(id: String) = "${id}__snapshot"
+        fun snapshotKey(id: String) = "fnw:snapshot:$id"
     }
 }

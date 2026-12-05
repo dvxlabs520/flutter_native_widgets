@@ -56,6 +56,7 @@
     "android": {
       "container": "sharedPreferences"
     },
-    "statusKey": "flutter_native_widgets.counter__status"
+    "statusKey": "fnw:status:flutter_native_widgets.counter",
+    "snapshotKey": "fnw:snapshot:flutter_native_widgets.counter"
   }
 }

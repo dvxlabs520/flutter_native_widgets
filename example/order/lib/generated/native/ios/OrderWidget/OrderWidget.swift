@@ -27,26 +27,33 @@ struct OrderProvider: TimelineProvider {
     completion(Timeline(entries: [currentEntry()], policy: .never))
   }
 
+
+// FNW-COHERENCE-READER-BEGIN
+  private func readValue(domain: [String: Any], snap: [String: Any]?) -> Int {
+    if let snap {
+      return ((snap["value"] as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
+    }
+    return ((domain["flutter_native_widgets.order"] as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
+  }
+
+  private func readStatus(domain: [String: Any], snap: [String: Any]?) -> String {
+    if let snap {
+      return snap["status"] as? String ?? initialStatus
+    }
+    return initialStatus
+  }
+// FNW-COHERENCE-READER-END
+
+// FNW-COHERENCE-ENTRY-BEGIN
   private func currentEntry() -> OrderEntry {
-    let snap = UserDefaults(suiteName: appGroup)?.object(forKey: "flutter_native_widgets.order__snapshot") as? [String: Any]
-    return OrderEntry(date: .now, value: readValue(snap: snap), status: readStatus(snap: snap))
+    // One capture of the whole domain: every field below comes from the same
+    // persisted generation, so no mid-read write can mix versions.
+    let domain = UserDefaults(suiteName: appGroup)?.dictionaryRepresentation() ?? [:]
+    let snap = domain["fnw:snapshot:flutter_native_widgets.order"] as? [String: Any]
+    return OrderEntry(date: .now, value: readValue(domain: domain, snap: snap), status: readStatus(domain: domain, snap: snap))
   }
 
-  private func readValue(snap: [String: Any]?) -> Int {
-    let defaults = UserDefaults(suiteName: appGroup)
-    if let v = ((snap?["value"] as? NSNumber)?.int64Value).map(Int.init) {
-      return v
-    }
-    return ((defaults?.object(forKey: "flutter_native_widgets.order") as? NSNumber)?.int64Value).map(Int.init) ?? initialValue
-  }
-
-  private func readStatus(snap: [String: Any]?) -> String {
-    let defaults = UserDefaults(suiteName: appGroup)
-    if let v = (snap?["status"] as? String) {
-      return v
-    }
-    return (defaults?.object(forKey: "flutter_native_widgets.order__status") as? String) ?? initialStatus
-  }
+// FNW-COHERENCE-ENTRY-END
 }
 
 struct OrderWidgetEntryView: View {
@@ -54,14 +61,20 @@ struct OrderWidgetEntryView: View {
 
   var body: some View {
       VStack {
-        Text("\(entry.value)/6 · \(entry.status)")
+        Text("\(entry.value)/6")
           .font(.system(size: 48, weight: .bold))
           .minimumScaleFactor(0.6)
           .lineLimit(1)
+        if !entry.status.isEmpty {
+          Text("\(entry.status)")
+          .font(.caption)
+          .minimumScaleFactor(0.6)
+          .lineLimit(3)
+        }
         Text("Pedido librería (ejemplo)")
           .font(.caption)
           .minimumScaleFactor(0.6)
-          .lineLimit(2)
+          .lineLimit(3)
       }
       .accessibilityElement(children: .combine)
   }

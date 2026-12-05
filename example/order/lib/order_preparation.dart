@@ -267,9 +267,11 @@ final class OrderPreparation extends ChangeNotifier {
   /// independent-status path. The demo uses it for the pickup-ready flag.
   Future<void> markStatus(String status) => _enqueue(() async {
     _checkRestored();
+    // Persist first: the visible note only changes once the write is confirmed,
+    // so a failed bridge call never leaves the UI lying about the widget.
+    await _widget.updateStatus(status);
     statusNote = status;
     notifyListeners();
-    await _widget.updateStatus(status);
   });
 
   void _checkRestored() {
