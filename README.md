@@ -20,7 +20,34 @@ Declara widgets de pantalla de inicio para iOS (WidgetKit) y Android
 Ver `CONTRACT-0.1.0.md` (contrato de generación y runtime) y `PLAN-0.1.0.md`
 (hitos y prueba de aceptación).
 
-## Uso
+## Probar el widget con un pedido de librería
+
+La demo incluye un pedido de seis libros y funciona sin conexión. Si tienes
+la APK de la demo, instálala, abre la app una vez y añade el widget del
+pedido a la pantalla de inicio. En una instalación nueva, el pedido empieza
+con dos libros preparados. Pulsa **Aplicar actualización de muestra (4/6)**
+en la app y vuelve a la pantalla de inicio para ver el cambio de **2/6 a 4/6**.
+
+Para ejecutar el ejemplo desde el código fuente, conecta tu dispositivo y
+ejecuta estos comandos desde la raíz con Flutter y las herramientas de
+compilación de la plataforma configuradas.
+
+```bash
+pedido_host="$(mktemp -d)/fnw_order_host"
+tool/reproduce_host.sh --example=order "$pedido_host"
+cd "$pedido_host"
+flutter run
+```
+
+En tu propia app, cuando Flutter reciba una actualización de tu API, pasa
+el nuevo total al controlador generado. El controlador guarda el valor en el
+dispositivo y solicita el refresco del widget. [Ejemplo del pedido](example/order/README.md)
+
+```dart
+await const OrderWidgetController().update(4);
+```
+
+## Declarar y generar un widget
 
 ```bash
 # Validar la declaración canónica del contador
@@ -53,11 +80,10 @@ tool/reproduce_host.sh            # monta el host en un directorio temporal
 tool/reproduce_host.sh --build    # además compila el APK y el build iOS de simulador
 ```
 
-Requisitos del build: Android SDK para el APK con un JDK 17+ en `JAVA_HOME`
-(Gradle no trae Java), y Xcode completo en `/Applications/Xcode.app` para el
-build iOS — el script lo usa con `DEVELOPER_DIR` local al proceso, sin
-cambiar el `xcode-select` del sistema, y verifica que la extensión
-`CounterWidget.appex` queda embebida en `Runner.app/PlugIns`.
+Para compilar Android se necesita el Android SDK y un JDK 17 o posterior.
+En iOS, el montaje automático usa Xcode y las gemas de Ruby `xcodeproj` y
+`plist` para añadir la extensión WidgetKit al proyecto. El comando de
+compilación comprueba que la app incluya la extensión.
 
 El script crea una app Flutter temporal fuera del repositorio, copia las
 fuentes del ejemplo, ejecuta `fnw generate` dentro del host, copia las

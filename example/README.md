@@ -1,4 +1,9 @@
-# example/ — contador 0.1.0
+# Ejemplos de Flutter Native Widgets
+
+Para probar el widget con datos incluidos en la app, abre el
+[ejemplo de preparación de un pedido de librería](order/README.md).
+
+## Contador
 
 Contenido del ejemplo de Flutter Native Widgets. Tras la consolidación de
 manifiestos este directorio ya no es un paquete propio: sus fuentes son
