@@ -39,8 +39,8 @@ void main() {
   });
 
   test('update rejects values outside the agreed range', () {
-    expect(
-      () => CounterWidgets.update('flutter_native_widgets.counter', 100),
+    expectLater(
+      CounterWidgets.update('flutter_native_widgets.counter', 100),
       throwsA(isA<RangeError>()),
     );
   });

@@ -12,7 +12,7 @@ abstract final class CounterWidgets {
   /// Lanza [RangeError] si [value] queda fuera de [min]..[max] (por defecto
   /// el rango acordado del contador del ejemplo: 0..99). Un valor de tipo
   /// incorrecto llega al puente nativo ya tipado y lo rechaza el codec.
-  static Future<void> update(String id, int value, {int min = 0, int max = 99}) {
+  static Future<void> update(String id, int value, {int min = 0, int max = 99}) async {
     RangeError.checkValueInInterval(value, min, max, 'value');
     return FlutterNativeWidgetsPlatform.instance.updateCounter(id, value);
   }

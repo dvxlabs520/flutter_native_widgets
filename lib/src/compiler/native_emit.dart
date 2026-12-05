@@ -357,7 +357,7 @@ String _kotlinLiteral(IrField field) => switch (field.type) {
     };
 
 String _kotlinReader(IrField field, String key) {
-  final prefs = 'getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)';
+  final prefs = 'context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)';
   switch (field.type) {
     case IrFieldType.integer:
       return '$prefs.getLong("${_escapeKotlinLiteral(key)}", INITIAL_${_constantName(field.name)})';
@@ -385,7 +385,7 @@ String _kotlinTextExpression(IrNode node, WidgetIr ir, Map<String, String> vars)
     if (part.literal != null) {
       buffer.write(_escapeKotlinLiteral(part.literal!));
     } else {
-      buffer.write('\$${_camel(part.field!)}Value');
+      buffer.write('\$${_camel(part.field!)}');
     }
   }
   return buffer.toString();
@@ -454,9 +454,9 @@ List<NativeSourceFile> emitKotlinSources(WidgetIr ir, {required String packageNa
   // Variables locales por campo, leídas del almacén al inicio del contenido.
   final reads = fields.map((f) {
     final key = _storageKey(ir, f);
-    return '        val ${_camel(f.name)}Value = ${_kotlinReader(f, key)}';
+    return '        val ${_camel(f.name)} = ${_kotlinReader(f, key)}';
   }).join('\n');
-  final vars = {for (final f in fields) f.name: '${_camel(f.name)}Value'};
+  final vars = {for (final f in fields) f.name: _camel(f.name)};
 
   // El contenido del layout usa esas variables; para interpolar números
   // formateamos con toString implícito de las plantillas Kotlin.
