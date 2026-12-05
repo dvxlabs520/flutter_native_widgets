@@ -13,7 +13,8 @@ Caso QA de Flutter Native Widgets 0.1.0 (hito 5 de `PLAN-0.1.0.md`). Misma secue
 1. Vaciar el almacén de la app: `adb shell pm clear <paquete>`.
 2. Añadir el widget a la pantalla de inicio.
 3. Esperado: muestra **0** (`initialValue` de la definición).
-4. Evidencia: captura con fecha y dispositivo.
+4. Capturar el widget en la pantalla de inicio, en el tamaño que el lanzador le da al añadirlo. Registrar dispositivo y tamaño en celdas. La cifra y la palabra «Contador» deben verse completas a tamaño normal, incluida la parte inferior de las letras.
+5. Repetir en el tamaño compacto admitido si difiere del inicial. Un recorte, texto superpuesto o una etiqueta ilegible deja abierta la aceptación visual, aunque el valor guardado sea correcto. Al verificar un arreglo, comparar capturas con el mismo lanzador y tamaño.
 
 ## Caso 2 — actualización 0 → 1 → 2
 
