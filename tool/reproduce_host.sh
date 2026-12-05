@@ -100,7 +100,27 @@ if "glance-appwidget" not in text:
         text = re.sub(r"dependencies\s*\{", lambda m: m.group(0) + "\n    " + line, text, count=1)
     else:
         text += "\ndependencies {\n    " + line + "\n}\n"
-    open(gradle, "w").write(text)
+# Sin el Compose Compiler las lambdas @Composable de Glance se compilan como
+# Function0 y el widget falla en runtime (NoSuchMethodError provideContent).
+# Se declara en settings.gradle.kts con la versión del plugin Kotlin del host
+# y se aplica en el módulo app.
+settings = f"{host}/android/settings.gradle.kts"
+stext = open(settings).read()
+m = re.search(r'id\("org\.jetbrains\.kotlin\.android"\) version "([^"]+)"( apply false)?', stext)
+if m and "kotlin.plugin.compose" not in stext:
+    stext = stext.replace(
+        m.group(0),
+        m.group(0) + f'\n    id("org.jetbrains.kotlin.plugin.compose") version "{m.group(1)}" apply false',
+    )
+    open(settings, "w").write(stext)
+if "kotlin.plugin.compose" not in text:
+    text = re.sub(
+        r'plugins\s*\{',
+        lambda mm: mm.group(0) + '\n    id("org.jetbrains.kotlin.plugin.compose")',
+        text,
+        count=1,
+    )
+open(gradle, "w").write(text)
 print("snippets Android aplicados")
 PYX
 
