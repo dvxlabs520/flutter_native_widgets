@@ -27,7 +27,7 @@ const definitionFields = {
 const requiredParams = {'id', 'initialValue', 'type'};
 
 /// Constructor parameters that may be omitted.
-const optionalParams = {'min', 'max', 'title', 'displayTemplate'};
+const optionalParams = {'min', 'max', 'title', 'displayTemplate', 'initialStatus'};
 
 const allParams = {...requiredParams, ...optionalParams};
 
@@ -42,14 +42,15 @@ const paramKinds = {
   'max': LiteralKind.intLiteral,
   'title': LiteralKind.stringLiteral,
   'displayTemplate': LiteralKind.stringLiteral,
+  'initialStatus': LiteralKind.stringLiteral,
 };
 
 /// Pattern for a widget id: dotted identifier segments, e.g.
 /// `flutter_native_widgets.counter`.
 final widgetIdPattern = RegExp(r'^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$');
 
-/// Fields a counter widget exposes to template interpolation in 0.1.0.
-const counterFields = {'value'};
+/// Fields a counter widget exposes to template interpolation.
+const counterFields = {'value', 'status'};
 
 /// `{field}` references inside a display template.
 final templateRefPattern = RegExp(r'\{([A-Za-z_]\w*)\}');

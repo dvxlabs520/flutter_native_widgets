@@ -5,10 +5,10 @@ enum CounterValueType { integer }
 
 /// Declarative definition of a home-screen counter widget.
 ///
-/// This is the 0.1.0 DSL: one `const` object declares the whole widget. The
+/// This is the declarative DSL: one `const` object declares the whole widget. The
 /// `fnw` CLI reads the declaration statically (without executing it), emits
 /// the IR consumed by the native generators and a typed Dart controller.
-/// See CONTRACT-0.1.0.md.
+/// See CONTRACT-0.1.0.md and its additive extension CONTRACT-0.2.0.md.
 ///
 /// References to fields are checked by the type system itself — reading a
 /// getter that does not exist (for example `definition.foo`) is a
@@ -23,6 +23,7 @@ final class CounterWidgetDefinition {
     this.max = 99,
     this.title = 'Counter',
     this.displayTemplate,
+    this.initialStatus,
   });
 
   /// Unique widget identifier. On iOS it is the storage key inside the App
@@ -52,6 +53,12 @@ final class CounterWidgetDefinition {
   /// against the declared fields by `fnw analyze`.
   final String? displayTemplate;
 
+  /// Optional status text independent of the counter value — e.g.
+  /// `'on time'` or `'2 items left'`. It is persisted natively beside the
+  /// value and can be interpolated in [displayTemplate] as `{status}`.
+  /// Updating only the value preserves the stored status and vice versa.
+  final String? initialStatus;
+
   /// IR handed to the native (Swift/Kotlin) generators.
   WidgetIr toIr() => WidgetIr.counter(
     id: id,
@@ -59,5 +66,6 @@ final class CounterWidgetDefinition {
     initialValue: initialValue,
     min: min,
     max: max,
+    initialStatus: initialStatus,
   );
 }

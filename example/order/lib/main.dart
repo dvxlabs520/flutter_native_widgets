@@ -310,6 +310,11 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
                     'pedido v${preparation.order.version}',
                     key: const Key('order-version'),
                   ),
+                  if (preparation.statusNote != null)
+                    Text(
+                      'estado: ${preparation.statusNote}',
+                      key: const Key('status-note'),
+                    ),
                   const SizedBox(height: 8),
                   if (!serverConfigured)
                     ElevatedButton.icon(
@@ -322,6 +327,14 @@ class _OrderAppState extends State<OrderApp> with WidgetsBindingObserver {
                         await preparation.applySampleUpdate();
                       }),
                     ),
+                  ElevatedButton.icon(
+                    key: const Key('status-only'),
+                    icon: const Icon(Icons.local_shipping_outlined),
+                    label: const Text('Listo para recoger (solo estado)'),
+                    onPressed: () => _run(() async {
+                      await preparation.markStatus('listo para recoger');
+                    }),
+                  ),
                   if (refreshing) const LinearProgressIndicator(),
                   if (preparation.complete)
                     const Card(

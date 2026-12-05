@@ -3,7 +3,8 @@
 /// The IR is the contract handed to the native generators (WidgetKit/Swift
 /// and Glance/Kotlin). It is pure Dart: no Flutter and no compiler imports,
 /// so both the DSL and the runtime can build it. The serialized form is
-/// specified by contract/widget-ir.schema.json and CONTRACT-0.1.0.md.
+/// specified by contract/widget-ir.schema.json, CONTRACT-0.1.0.md and its
+/// additive extension CONTRACT-0.2.0.md.
 library;
 
 /// JSON scalar type names used by [IrField.type].
@@ -77,7 +78,7 @@ final class WidgetIr {
     required this.storage,
   });
 
-  static const int version = 1;
+  static const int version = 2;
 
   /// Widget kind driving the native template family. `counter` in 0.1.0.
   final String kind;
@@ -93,7 +94,7 @@ final class WidgetIr {
   /// Where each platform persists the field values.
   final Map<String, Object?> storage;
 
-  /// Fixed 0.1.0 counter: one `value` field rendered as a large number over
+  /// Fixed counter: one `value` field rendered as a large number over
   /// a caption, updated through the typed runtime bridge.
   factory WidgetIr.counter({
     required String id,
@@ -102,6 +103,7 @@ final class WidgetIr {
     required int min,
     required int max,
     String? displayTemplate,
+    String? initialStatus,
   }) {
     final templateRefs = displayTemplate == null
         ? const <String>[]
@@ -120,6 +122,15 @@ final class WidgetIr {
           initial: initialValue,
           min: min,
           max: max,
+        ),
+        // Independent status text, persisted in the sibling native key
+        // `<id>__status`. Always declared: templates reference it as
+        // `{status}` like any other field; widgets that never mention it
+        // reserve no layout space (the template drives the nodes).
+        IrField(
+          name: 'status',
+          type: IrFieldType.text,
+          initial: initialStatus ?? '',
         ),
       ],
       layout: IrNode(
@@ -144,14 +155,15 @@ final class WidgetIr {
         ],
       ),
       update: const {
-        'channel': 'CounterHostApi.update',
+        'channel': 'CounterHostApi.updateState',
         'codec': 'pigeon',
-        'arguments': ['id', 'value'],
+        'arguments': ['id', 'value', 'status'],
       },
       storage: {
         'key': id,
         'ios': const {'container': 'appGroupUserDefaults'},
         'android': const {'container': 'sharedPreferences'},
+        'statusKey': '${id}__status',
       },
     );
   }

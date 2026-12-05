@@ -1,6 +1,6 @@
 import 'package:pigeon/pigeon.dart';
 
-// Typed 0.1.0 contract (see CONTRACT-0.1.0.md). Regenerate bindings after editing:
+// Typed contract (see CONTRACT-0.1.0.md and CONTRACT-0.2.0.md). Regenerate bindings after editing:
 // dart run pigeon --input pigeon/messages.dart
 
 @ConfigurePigeon(
@@ -27,4 +27,17 @@ abstract class CounterHostApi {
 
   /// Returns the stored value for [id], or null if no value has been written.
   int? read(String id);
+
+  /// Atomically persists the state pieces given for widget [id] and requests
+  /// a single refresh. A null [value] or [status] leaves the previously
+  /// stored piece untouched; at least one of them must be non-null. The
+  /// status text lives in the sibling key `<id>__status`.
+  ///
+  /// Reports an error if shared storage is unavailable or the write fails.
+  @async
+  void updateState(String id, int? value, String? status);
+
+  /// Returns the stored status text for [id], or null if none has been
+  /// written.
+  String? readStatus(String id);
 }

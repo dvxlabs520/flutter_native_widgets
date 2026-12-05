@@ -30,4 +30,12 @@ abstract class FlutterNativeWidgetsPlatform extends PlatformInterface {
   Future<int?> readCounter(String id) {
     throw UnimplementedError('readCounter() has not been implemented.');
   }
+
+  Future<void> updateWidgetState(String id, int? value, String? status) {
+    throw UnimplementedError('updateWidgetState() has not been implemented.');
+  }
+
+  Future<String?> readWidgetStatus(String id) {
+    throw UnimplementedError('readWidgetStatus() has not been implemented.');
+  }
 }

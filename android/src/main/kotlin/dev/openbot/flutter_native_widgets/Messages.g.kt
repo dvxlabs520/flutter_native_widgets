@@ -74,6 +74,20 @@ interface CounterHostApi {
   suspend fun update(id: String, value: Long)
   /** Returns the stored value for [id], or null if no value has been written. */
   fun read(id: String): Long?
+  /**
+   * Atomically persists the state pieces given for widget [id] and requests
+   * a single refresh. A null [value] or [status] leaves the previously
+   * stored piece untouched; at least one of them must be non-null. The
+   * status text lives in the sibling key `<id>__status`.
+   *
+   * Reports an error if shared storage is unavailable or the write fails.
+   */
+  suspend fun updateState(id: String, value: Long?, status: String?)
+  /**
+   * Returns the stored status text for [id], or null if none has been
+   * written.
+   */
+  fun readStatus(id: String): String?
 
   companion object {
     /** The codec used by CounterHostApi. */
@@ -113,6 +127,45 @@ interface CounterHostApi {
             val idArg = args[0] as String
             val wrapped: List<Any?> = try {
               listOf(api.read(idArg))
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.updateState$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            val valueArg = args[1] as Long?
+            val statusArg = args[2] as String?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.updateState(idArg, valueArg, statusArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.readStatus$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.readStatus(idArg))
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
             }

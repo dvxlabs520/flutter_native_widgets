@@ -40,6 +40,19 @@ class FakeCounterHostApi implements CounterHostApi {
   Future<int?> read(String id) async => storedValue;
 
   @override
+  Future<void> updateState(String id, int? value, String? status) async {
+    lastId = id;
+    lastValue = value;
+    lastStatus = status;
+  }
+
+  @override
+  Future<String?> readStatus(String id) async => storedStatus;
+
+  String? lastStatus;
+  String? storedStatus;
+
+  @override
   // ignore: non_constant_identifier_names
   BinaryMessenger? get pigeonVar_binaryMessenger => null;
 

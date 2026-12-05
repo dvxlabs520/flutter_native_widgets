@@ -188,6 +188,7 @@ void _extractCall(
   final max = intParam('max') ?? 99;
   final title = stringParam('title') ?? 'Counter';
   final displayTemplate = stringParam('displayTemplate');
+  final initialStatus = stringParam('initialStatus');
   var typeOk = params['type'] != null;
 
   final typeExpr = params['type'];
@@ -282,6 +283,7 @@ void _extractCall(
         min: min,
         max: max,
         displayTemplate: displayTemplate,
+        initialStatus: initialStatus,
       ),
     ),
   );

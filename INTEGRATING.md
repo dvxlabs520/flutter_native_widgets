@@ -103,6 +103,12 @@ ls build/ios/Debug-iphonesimulator/Runner.app/PlugIns/StepsWidget.appex
 
 ## 7. Check the result
 
-Run `flutter analyze` in your app. Add the widget from the system widget picker, update the value from Flutter, and check the home screen after the system refreshes it. Close the app and verify that the widget still displays the stored value.
+Run `flutter analyze` in your app, then verify the whole wiring with the package checker:
+
+```bash
+dart run flutter_home_widget_native:fnw doctor
+```
+
+`doctor` prints `[ok]` or `[fail]` per check with the exact fix for each failure — manifest receiver, Glance dependency, extension target, App Group — and exits non-zero until everything passes. Add the widget from the system widget picker, update the value from Flutter, and check the home screen after the system refreshes it. Close the app and verify that the widget still displays the stored value.
 
 Definition errors block generation. For example, an unknown field in `displayTemplate` produces `FNW001` at its source position. The CLI writes generated files next to the definition under `generated/`. Registering the widget also requires the Android and Xcode project changes above.

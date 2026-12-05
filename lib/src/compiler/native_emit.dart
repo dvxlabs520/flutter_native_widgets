@@ -31,10 +31,16 @@ String _camel(String name) {
   return pascal[0].toLowerCase() + pascal.substring(1);
 }
 
-/// Storage key for a field. In 0.1.0, CounterHostApi.update stores the single value
-/// under the widget ID. Additional fields would use a field suffix.
-String _storageKey(WidgetIr ir, IrField field) =>
-    ir.fields.length == 1 ? ir.storage['key']! as String : '${ir.storage['key']}.${field.name}';
+/// Storage key for a field. The first field always uses the bare storage key so
+/// values written by 0.1.0 clients keep working when a definition gains fields.
+/// The 0.2.0 status field uses the `<key>__status` sibling written by
+/// CounterHostApi.updateState. Other additional fields use a field suffix.
+String _storageKey(WidgetIr ir, IrField field) {
+  final key = ir.storage['key']! as String;
+  if (field == ir.fields.first) return key;
+  if (field.name == 'status' && field.type == IrFieldType.text) return '${key}__status';
+  return '$key.${field.name}';
+}
 
 String _escapeSwiftLiteral(String value) =>
     value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n');
@@ -132,12 +138,32 @@ String _swiftFont(String? style) => switch (style) {
       _ => '.font(.body)',
     };
 
+/// True when the node renders a single string field with no literal text, so the
+/// line can collapse entirely while the field is empty.
+String? _pureStringField(IrNode node, WidgetIr ir) {
+  final parts = _textParts(node);
+  if (parts.length != 1 || parts.first.field == null) return null;
+  final name = parts.first.field!;
+  final field = ir.fields.where((f) => f.name == name).firstOrNull;
+  if (field == null || field.type != IrFieldType.text) return null;
+  return name;
+}
+
 String _swiftNode(IrNode node, WidgetIr ir, String indent) {
   final style = node.props['style'] as String?;
   switch (node.type) {
     case 'text':
-      return '${indent}Text("${_swiftTextExpression(node, ir)}")\n'
-          '$indent  ${_swiftFont(style)}';
+      final lines = 'Text("${_swiftTextExpression(node, ir)}")\n'
+          '$indent  ${_swiftFont(style)}\n'
+          '$indent  .minimumScaleFactor(0.6)\n'
+          "$indent  .lineLimit(${style == 'display' ? 1 : 2})";
+      final pure = _pureStringField(node, ir);
+      if (pure != null) {
+        return '${indent}if !entry.$pure.isEmpty {\n'
+            '$indent  $lines\n'
+            '$indent}';
+      }
+      return indent + lines;
     case 'spacer':
       return '${indent}Spacer()';
     case 'column':
@@ -169,13 +195,36 @@ List<NativeSourceFile> emitSwiftSources(WidgetIr ir, {required String appGroup})
   final entryProps = fields
       .map((f) => '  let ${f.name}: ${_swiftType(f)}')
       .join('\n');
-  final entryArgs = fields
-      .map((f) => '${f.name}: read${_pascal(f.name)}()')
-      .join(', ');
+  final rootKey = ir.storage['key']! as String;
+  final snapAwareNames = fields
+      .where((f) => f == fields.first || (f.name == 'status' && f.type == IrFieldType.text))
+      .map((f) => f.name)
+      .toSet();
   final readers = fields.map((f) {
     final key = _storageKey(ir, f);
+    // The provider reads the snapshot once per entry and passes it in, so the
+    // value and the status always come from the same write. Fields outside the
+    // snapshot keep their individual key. The legacy fallback covers data written
+    // by 0.1.0 clients, which have no snapshot.
+    if (snapAwareNames.contains(f.name)) {
+      final snapExtract = f.type == IrFieldType.integer
+          ? '(snap?["${f.name}"] as? NSNumber)?.int64Value'
+          : 'snap?["${f.name}"] as? String';
+      final legacyExtract = f.type == IrFieldType.integer
+          ? '(defaults?.object(forKey: "${_escapeSwiftLiteral(key)}") as? NSNumber)?.int64Value'
+          : 'defaults?.object(forKey: "${_escapeSwiftLiteral(key)}") as? String';
+      final converted = f.type == IrFieldType.integer ? '.map(Int.init)' : '';
+      return '''
+  private func read${_pascal(f.name)}(snap: [String: Any]?) -> ${_swiftType(f)} {
+    let defaults = UserDefaults(suiteName: appGroup)
+    if let v = ($snapExtract)$converted {
+      return v
+    }
+    return ($legacyExtract)$converted ?? initial${_pascal(f.name)}
+  }''';
+    }
     return '''
-  private func read${_pascal(f.name)}() -> ${_swiftType(f)} {
+  private func read${_pascal(f.name)}(snap: [String: Any]?) -> ${_swiftType(f)} {
     UserDefaults(suiteName: appGroup)?.object(forKey: "${_escapeSwiftLiteral(key)}") as? ${_swiftType(f)} ?? initial${_pascal(f.name)}
   }''';
   }).join('\n\n');
@@ -206,11 +255,16 @@ struct ${_pascal(base)}Provider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (${_pascal(base)}Entry) -> Void) {
-    completion(${_pascal(base)}Entry(date: .now, $entryArgs))
+    completion(currentEntry())
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<${_pascal(base)}Entry>) -> Void) {
-    completion(Timeline(entries: [${_pascal(base)}Entry(date: .now, $entryArgs)], policy: .never))
+    completion(Timeline(entries: [currentEntry()], policy: .never))
+  }
+
+  private func currentEntry() -> ${_pascal(base)}Entry {
+    let snap = UserDefaults(suiteName: appGroup)?.object(forKey: "${_escapeSwiftLiteral(rootKey)}__snapshot") as? [String: Any]
+    return ${_pascal(base)}Entry(date: .now, ${fields.map((f) => '${f.name}: read${_pascal(f.name)}(snap: snap)').join(', ')})
   }
 
 $readers
@@ -221,6 +275,7 @@ struct ${_pascal(base)}WidgetEntryView: View {
 
   var body: some View {
 $body
+      .accessibilityElement(children: .combine)
   }
 }
 
@@ -235,7 +290,7 @@ struct $widget: Widget {
     }
     .configurationDisplayName("${_escapeSwiftLiteral(ir.displayName)}")
     .description("Widget generado por flutter_home_widget_native.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies([.systemSmall, .systemMedium])
   }
 }
 ''';
@@ -412,10 +467,18 @@ String _kotlinNode(IrNode node, WidgetIr ir, String indent, Map<String, String> 
   final style = node.props['style'] as String?;
   switch (node.type) {
     case 'text':
-      return '${indent}Text(\n'
+      final pure = _pureStringField(node, ir);
+      final lines = 'Text(\n'
           '$indent    text = "${_kotlinTextExpression(node, ir, vars)}",\n'
-          '$indent    style = ${_kotlinTextStyle(style)},\n'
+          '$indent    style = ${_kotlinTextStyle(style)}.copy(color = GlanceTheme.colors.onSurface),\n'
+          '$indent    maxLines = ${style == 'display' ? 1 : 2},\n'
           '$indent)';
+      if (pure != null) {
+        return '${indent}if (${vars[pure]}.isNotEmpty()) {\n'
+            '$indent    $lines\n'
+            '$indent}';
+      }
+      return indent + lines;
     case 'spacer':
       return '${indent}Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))';
     case 'column':
@@ -461,18 +524,46 @@ List<NativeSourceFile> emitKotlinSources(WidgetIr ir, {required String packageNa
           '        const val KEY_${_constantName(f.name)} = "${_escapeKotlinLiteral(_storageKey(ir, f))}"')
       .join('\n');
 
+  final rootKey = ir.storage['key']! as String;
   // Read each field at the start of composition. Glance serializes writes per
-  // instance. Fall back to SharedPreferences for earlier writes.
+  // instance — its state is one coherent snapshot by construction. The legacy
+  // SharedPreferences fallback reads value and status from the single snapshot
+  // key written by updateState, so a mid-read write cannot mix versions; data
+  // written by 0.1.0 clients still resolves through the individual keys.
+  final snapAware = fields
+      .where((f) => f == fields.first || (f.name == 'status' && f.type == IrFieldType.text))
+      .map((f) => f.name)
+      .toSet();
   final reads = fields.map((f) {
     final key = _storageKey(ir, f);
+    final snapCall = f.type == IrFieldType.integer
+        ? 'snapLong("${f.name}")'
+        : 'snapString("${f.name}")';
+    final fallback = snapAware.contains(f.name)
+        ? '$snapCall\n            ?: ${_kotlinReader(f, key)}'
+        : _kotlinReader(f, key);
     if (f.type == IrFieldType.integer) {
       final escaped = _escapeKotlinLiteral(key);
       return '        val ${_camel(f.name)} = glanceState[longPreferencesKey("$escaped")]\n'
-          '            ?: ${_kotlinReader(f, key)}';
+          '            ?: $fallback';
+    }
+    if (f.type == IrFieldType.text) {
+      final escaped = _escapeKotlinLiteral(key);
+      return '        val ${_camel(f.name)} = glanceState[stringPreferencesKey("$escaped")]\n'
+          '            ?: $fallback';
     }
     return '        val ${_camel(f.name)} = ${_kotlinReader(f, key)}';
   }).join('\n');
-  final stateRead = '        val glanceState = currentState<Preferences>()';
+  final stateRead = snapAware.isEmpty
+      ? '        val glanceState = currentState<Preferences>()'
+      : '        val glanceState = currentState<Preferences>()\n'
+          '        val snapshotJson = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)\n'
+          '            .getString("${_escapeKotlinLiteral(rootKey)}__snapshot", null)\n'
+          '        val snapshot = snapshotJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }\n'
+          '        fun snapLong(name: String): Long? =\n'
+          '            snapshot?.takeIf { it.has(name) }?.getLong(name)\n'
+          '        fun snapString(name: String): String? =\n'
+          '            snapshot?.takeIf { it.has(name) }?.getString(name)';
   final vars = {for (final f in fields) f.name: _camel(f.name)};
 
   // Use the local field values in Kotlin string templates for numeric interpolation.
@@ -482,7 +573,7 @@ List<NativeSourceFile> emitKotlinSources(WidgetIr ir, {required String packageNa
     'modifier = GlanceModifier.fillMaxSize()',
     'modifier = GlanceModifier\n'
         '                .fillMaxSize()\n'
-        '                .background(Color(0xFFF5F5F5))\n'
+        '                .background(GlanceTheme.colors.background)\n'
         '                .padding(if (compact) 6.dp else 16.dp)',
   );
 
@@ -491,14 +582,15 @@ package $packageName.widgets
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -550,6 +642,7 @@ package $packageName.widgets
 
 import android.content.Context
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -566,12 +659,33 @@ class $receiver : GlanceAppWidgetReceiver() {
         // instance so each recomposition reads the latest value.
         @JvmStatic
         fun applyUpdate(context: Context, key: String, value: Long) {
+            applyStateUpdate(context, key, value, "\${key}__status", null)
+        }
+
+        // Glance state is the coherent pair the composition reads first. Missing
+        // components are completed from SharedPreferences so a value-only update
+        // cannot leave a stale status beside the newer value, and vice versa.
+        @JvmStatic
+        fun applyStateUpdate(
+            context: Context,
+            key: String,
+            value: Long?,
+            statusKey: String?,
+            status: String?,
+        ) {
+            val prefs = context.getSharedPreferences($widget.PREFS_FILE, Context.MODE_PRIVATE)
+            val effStatusKey = statusKey ?: "\${key}__status"
+            val finalValue = value ?: if (prefs.contains(key)) prefs.getLong(key, 0) else null
+            val finalStatus = status ?: prefs.getString(effStatusKey, null)
             runBlocking {
                 GlanceAppWidgetManager(context)
                     .getGlanceIds($widget::class.java)
                     .forEach { glanceId ->
                         updateAppWidgetState(context, glanceId) { state ->
-                            state[longPreferencesKey(key)] = value
+                            if (finalValue != null) state[longPreferencesKey(key)] = finalValue
+                            if (finalStatus != null) {
+                                state[stringPreferencesKey(effStatusKey)] = finalStatus
+                            }
                         }
                         $widget().update(context, glanceId)
                     }

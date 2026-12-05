@@ -81,6 +81,10 @@ final class OrderPreparation extends ChangeNotifier {
   Order order = demoOrder;
   final Map<String, int> prepared = {};
 
+  /// Last status note written to the widget, kept for the UI. Restored from
+  /// the native store on launch.
+  String? statusNote;
+
   bool _restored = false;
   Future<void> _tail = Future.value();
 
@@ -141,6 +145,7 @@ final class OrderPreparation extends ChangeNotifier {
     if (storedTotal != total) {
       await _widget.update(total);
     }
+    statusNote = await _widget.readStatus() ?? order.note;
   }
 
   /// Adds one unit to line [index]. Throws [StateError] if the line is complete.
@@ -239,9 +244,11 @@ final class OrderPreparation extends ChangeNotifier {
       prepared
         ..clear()
         ..addAll(next);
-      // Persist the total first. Each bridge write requests a reload, so a render
+      // Persist the total first, atomically with the order note when the
+      // response carries one. Each bridge write requests a reload, so a render
       // during a burst must already see the current version’s total.
-      await _widget.update(total);
+      await _widget.update(total, status: remote.note);
+      statusNote = remote.note ?? statusNote;
       for (final line in remote.lines) {
         await _store.write(_lineKey(line.id), next[line.id]!);
       }
@@ -255,6 +262,15 @@ final class OrderPreparation extends ChangeNotifier {
     await _widget.update(total);
     await _store.write(_lineKey(lineId), prepared[lineId]!);
   }
+
+  /// Writes only the widget status text, keeping the stored counter — the
+  /// independent-status path. The demo uses it for the pickup-ready flag.
+  Future<void> markStatus(String status) => _enqueue(() async {
+    _checkRestored();
+    statusNote = status;
+    notifyListeners();
+    await _widget.updateStatus(status);
+  });
 
   void _checkRestored() {
     if (!_restored) {

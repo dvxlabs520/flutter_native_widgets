@@ -105,6 +105,16 @@ protocol CounterHostApi {
   func update(id: String, value: Int64) async throws
   /// Returns the stored value for [id], or null if no value has been written.
   func read(id: String) throws -> Int64?
+  /// Atomically persists the state pieces given for widget [id] and requests
+  /// a single refresh. A null [value] or [status] leaves the previously
+  /// stored piece untouched; at least one of them must be non-null. The
+  /// status text lives in the sibling key `<id>__status`.
+  ///
+  /// Reports an error if shared storage is unavailable or the write fails.
+  func updateState(id: String, value: Int64?, status: String?) async throws
+  /// Returns the stored status text for [id], or null if none has been
+  /// written.
+  func readStatus(id: String) throws -> String?
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -150,6 +160,48 @@ class CounterHostApiSetup {
       }
     } else {
       readChannel.setMessageHandler(nil)
+    }
+    /// Atomically persists the state pieces given for widget [id] and requests
+    /// a single refresh. A null [value] or [status] leaves the previously
+    /// stored piece untouched; at least one of them must be non-null. The
+    /// status text lives in the sibling key `<id>__status`.
+    ///
+    /// Reports an error if shared storage is unavailable or the write fails.
+    let updateStateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.updateState\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updateStateChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idArg = args[0] as! String
+        let valueArg: Int64? = nilOrValue(args[1])
+        let statusArg: String? = nilOrValue(args[2])
+        Task { @MainActor in
+          do {
+            try await api.updateState(id: idArg, value: valueArg, status: statusArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      updateStateChannel.setMessageHandler(nil)
+    }
+    /// Returns the stored status text for [id], or null if none has been
+    /// written.
+    let readStatusChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.readStatus\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      readStatusChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idArg = args[0] as! String
+        do {
+          let result = try api.readStatus(id: idArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      readStatusChannel.setMessageHandler(nil)
     }
   }
 }

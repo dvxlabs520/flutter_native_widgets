@@ -2,47 +2,113 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openbot.dev/flutter_home_widget_native/widget-ir.schema.json",
   "title": "flutter_home_widget_native Widget IR",
-  "description": "Intermediate representation emitted by `fnw generate` and consumed by the Swift/Kotlin generators. See CONTRACT-0.1.0.md.",
+  "description": "Intermediate representation emitted by `fnw generate` and consumed by the Swift/Kotlin generators. Version 2 (0.2.0); see CONTRACT-0.2.0.md. The historical 0.1.0 schema is widget-ir-0.1.schema.json.",
   "type": "object",
-  "required": ["irVersion", "kind", "id", "displayName", "fields", "layout", "update", "storage"],
+  "required": [
+    "irVersion",
+    "kind",
+    "id",
+    "displayName",
+    "fields",
+    "layout",
+    "update",
+    "storage"
+  ],
   "additionalProperties": false,
   "properties": {
-    "irVersion": {"const": 1},
-    "kind": {"type": "string", "enum": ["counter"]},
-    "id": {"type": "string", "pattern": "^[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)+$"},
-    "displayName": {"type": "string", "minLength": 1},
+    "irVersion": {
+      "const": 2
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "counter"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)+$"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
     "fields": {
       "type": "array",
       "minItems": 1,
-      "items": {"$ref": "#/$defs/field"}
+      "items": {
+        "$ref": "#/$defs/field"
+      }
     },
-    "layout": {"$ref": "#/$defs/node"},
+    "layout": {
+      "$ref": "#/$defs/node"
+    },
     "update": {
       "type": "object",
-      "required": ["channel", "codec", "arguments"],
+      "required": [
+        "channel",
+        "codec",
+        "arguments"
+      ],
       "properties": {
-        "channel": {"type": "string"},
-        "codec": {"type": "string", "enum": ["pigeon"]},
-        "arguments": {"type": "array", "items": {"type": "string"}}
+        "channel": {
+          "type": "string"
+        },
+        "codec": {
+          "type": "string",
+          "enum": [
+            "pigeon"
+          ]
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
       "additionalProperties": false
     },
     "storage": {
       "type": "object",
-      "required": ["key", "ios", "android"],
+      "required": [
+        "key",
+        "ios",
+        "android",
+        "statusKey"
+      ],
       "properties": {
-        "key": {"type": "string"},
+        "key": {
+          "type": "string"
+        },
         "ios": {
           "type": "object",
-          "required": ["container"],
-          "properties": {"container": {"const": "appGroupUserDefaults"}},
+          "required": [
+            "container"
+          ],
+          "properties": {
+            "container": {
+              "const": "appGroupUserDefaults"
+            }
+          },
           "additionalProperties": false
         },
         "android": {
           "type": "object",
-          "required": ["container"],
-          "properties": {"container": {"const": "sharedPreferences"}},
+          "required": [
+            "container"
+          ],
+          "properties": {
+            "container": {
+              "const": "sharedPreferences"
+            }
+          },
           "additionalProperties": false
+        },
+        "statusKey": {
+          "type": "string",
+          "description": "Sibling key holding the independent status text, `<key>__status`.",
+          "pattern": "__status$"
         }
       },
       "additionalProperties": false
@@ -51,25 +117,74 @@
   "$defs": {
     "field": {
       "type": "object",
-      "required": ["name", "type", "initial"],
+      "required": [
+        "name",
+        "type",
+        "initial"
+      ],
       "additionalProperties": false,
       "properties": {
-        "name": {"type": "string", "pattern": "^[A-Za-z_]\\w*$"},
-        "type": {"enum": ["int", "double", "string", "bool"]},
-        "initial": {"type": ["integer", "number", "string", "boolean"]},
-        "min": {"type": "integer"},
-        "max": {"type": "integer"}
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_]\\w*$"
+        },
+        "type": {
+          "enum": [
+            "int",
+            "double",
+            "string",
+            "bool"
+          ]
+        },
+        "initial": {
+          "type": [
+            "integer",
+            "number",
+            "string",
+            "boolean"
+          ]
+        },
+        "min": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
+        }
       }
     },
     "node": {
       "type": "object",
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "additionalProperties": false,
       "properties": {
-        "type": {"enum": ["column", "row", "text", "button", "spacer", "padding"]},
-        "props": {"type": "object"},
-        "refs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z_]\\w*$"}},
-        "children": {"type": "array", "items": {"$ref": "#/$defs/node"}}
+        "type": {
+          "enum": [
+            "column",
+            "row",
+            "text",
+            "button",
+            "spacer",
+            "padding"
+          ]
+        },
+        "props": {
+          "type": "object"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
       }
     }
   }

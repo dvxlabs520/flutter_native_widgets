@@ -113,4 +113,47 @@ class CounterHostApi {
     ;
     return pigeonVar_replyValue as int?;
   }
+
+  /// Atomically persists the state pieces given for widget [id] and requests
+  /// a single refresh. A null [value] or [status] leaves the previously
+  /// stored piece untouched; at least one of them must be non-null. The
+  /// status text lives in the sibling key `<id>__status`.
+  ///
+  /// Reports an error if shared storage is unavailable or the write fails.
+  Future<void> updateState(String id, int? value, String? status) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.updateState$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, value, status]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Returns the stored status text for [id], or null if none has been
+  /// written.
+  Future<String?> readStatus(String id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.flutter_native_widgets.CounterHostApi.readStatus$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
 }

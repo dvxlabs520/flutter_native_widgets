@@ -29,9 +29,17 @@ When your own app receives an order update, pass the new total to the generated 
 await const OrderWidgetController().update(4);
 ```
 
+## Create a widget in one step
+
+`fnw create` writes a documented definition and generates the controller and native sources from it. It never overwrites an existing file unless you pass `--force`, so your edits are safe.
+
+```bash
+dart run flutter_home_widget_native:fnw create steps --id com.example.steps --title Steps
+```
+
 ## Define a counter in Dart
 
-Version 0.1.0 supports an integer counter with an initial value, a range, a title, and an optional display template.
+The counter widget supports an integer value with a range, a title, an optional display template, and an independent status text (0.2.0). The status is persisted next to the value: updating only the number keeps the stored status, and `updateStatus` keeps the number. Interpolate both in the template as `{value}` and `{status}`.
 
 ```dart
 import 'package:flutter_home_widget_native/flutter_home_widget_native_definition.dart';
@@ -43,6 +51,8 @@ const counterWidget = CounterWidgetDefinition(
   min: 0,
   max: 99,
   title: 'Counter',
+  displayTemplate: '{value} · {status}',
+  initialStatus: 'ready',
 );
 ```
 
@@ -56,7 +66,8 @@ dart run flutter_home_widget_native:fnw generate lib/counter_widget_definition.d
 
 - `analyze` checks field references, arguments, literals, and ranges. Diagnostics identify the source file, line, and column.
 - `generate` writes the intermediate representation (`<base>.ir.json`), a typed Dart controller (`<base>_controller.dart`), and Swift and Kotlin sources under `lib/generated/native/`. Identical inputs produce identical output. The CLI runs without `build_runner`.
-- The controller provides `update`, `increment`, and `read`. It uses `CounterWidgets` and the Pigeon `CounterHostApi` to persist the value in shared native storage and request a refresh. The package works independently of `home_widget`.
+- `doctor` verifies the effective integration of the host app — manifest receivers, Glance dependency, Xcode extension target, and App Group entitlements — printing an actionable fix for every failed check and exiting non-zero until the wiring is complete. Run `dart run flutter_home_widget_native:fnw doctor` from the app root.
+- The controller provides `update(value, {status})`, `updateStatus`, `increment`, `read`, and `readStatus`. Writing value and status together is atomic: one channel call, one widget refresh. It uses `CounterWidgets` and the Pigeon `CounterHostApi` to persist the state in shared native storage and request a refresh. The package works independently of `home_widget`.
 
 Follow the [integration guide](INTEGRATING.md) to add the package to your app and register the widget on each platform. When working in this repository, use `dart run bin/fnw.dart` with `example/lib/counter_widget_definition.dart`.
 
@@ -83,4 +94,4 @@ The script creates a temporary host outside the repository, copies the example, 
 | `tool/reproduce_host.sh` | Temporary host setup and build script |
 | `contract/` | JSON schema for the intermediate representation |
 
-See the [generation and runtime contract](CONTRACT-0.1.0.md) and the [0.1.0 release plan](PLAN-0.1.0.md).
+See the [generation and runtime contract](CONTRACT-0.2.0.md), built additively on the historical [0.1.0 contract](CONTRACT-0.1.0.md), and the [0.1.0 release plan](PLAN-0.1.0.md).

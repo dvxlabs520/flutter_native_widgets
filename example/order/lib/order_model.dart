@@ -40,10 +40,14 @@ final class OrderLine {
 /// A versioned order. The sample server returns `{"version": N, "lines": [...]}`
 /// from GET /order.
 final class Order {
-  const Order({required this.version, required this.lines});
+  const Order({required this.version, required this.lines, this.note});
 
   final int version;
   final List<OrderLine> lines;
+
+  /// Optional status note independent of the prepared count — e.g.
+  /// "casi listo". It is written to the widget status text during sync.
+  final String? note;
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
     version: json['version'] as int,
@@ -51,11 +55,13 @@ final class Order {
       for (final l in (json['lines'] as List).cast<Map<String, dynamic>>())
         OrderLine.fromJson(l),
     ],
+    note: json['note'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
     'version': version,
     'lines': [for (final l in lines) l.toJson()],
+    if (note != null) 'note': note,
   };
 }
 
@@ -75,9 +81,11 @@ const demoOrder = Order(
 const _seedPrepared = {'l1': 1, 'l2': 0, 'l3': 1};
 const _updatePrepared = {'l1': 2, 'l2': 0, 'l3': 2};
 
-String _sampleJson(int version, Map<String, int> prepared) => jsonEncode(
+String _sampleJson(int version, Map<String, int> prepared, String note) =>
+    jsonEncode(
   Order(
     version: version,
+    note: note,
     lines: [
       for (final line in demoOrder.lines)
         OrderLine(
@@ -93,8 +101,10 @@ String _sampleJson(int version, Map<String, int> prepared) => jsonEncode(
 /// Initial versioned sample with the same catalog as [demoOrder] and 2/6 copies
 /// ready. On a fresh installation the app applies it through the server
 /// synchronization path.
-String sampleSeedJson(int version) => _sampleJson(version, _seedPrepared);
+String sampleSeedJson(int version) =>
+    _sampleJson(version, _seedPrepared, 'en preparación');
 
 /// Versioned offline update with 4/6 copies ready. The sample button applies it
 /// through the same controller path as a server response.
-String sampleUpdateJson(int version) => _sampleJson(version, _updatePrepared);
+String sampleUpdateJson(int version) =>
+    _sampleJson(version, _updatePrepared, 'casi listo');

@@ -46,7 +46,7 @@ Dart’s type checker reports an unknown getter such as `definition.valorActual`
 
 For each definition, `fnw generate <file>` writes these files under `generated/` beside the input file. The base name is the last segment of the ID.
 
-- `<base>.ir.json` conforms to the [JSON schema](contract/widget-ir.schema.json).
+- `<base>.ir.json` conforms to the [0.1.0 JSON schema](contract/widget-ir-0.1.schema.json).
 - `<base>_controller.dart` provides the typed Dart controller.
 - `native/` contains the Swift and Kotlin sources emitted by `lib/src/compiler/native_emit.dart` using the host’s `--app-group` and `--android-package` settings.
 

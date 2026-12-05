@@ -24,12 +24,14 @@ void main() {
       expect(ir.id, 'flutter_native_widgets.counter');
       expect(ir.kind, 'counter');
       expect(ir.displayName, 'Contador');
-      final value = ir.fields.single;
-      expect(value.name, 'value');
+      final value = ir.fields.singleWhere((f) => f.name == 'value');
       expect(value.type, 'int');
       expect(value.initial, 0);
       expect(value.min, 0);
       expect(value.max, 99);
+      final status = ir.fields.singleWhere((f) => f.name == 'status');
+      expect(status.type, 'string');
+      expect(status.initial, '');
     });
 
     test('reports an unknown field reference (getter) with name and cause', () {
@@ -124,15 +126,39 @@ const w = CounterWidgetDefinition(id: 'counter', initialValue: 0, type: CounterV
     });
   });
 
+    test('extracts initialStatus into the IR status field', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.integer,
+  displayTemplate: '{value} · {status}', initialStatus: 'en marcha');
+''');
+      expect(result.diagnostics, isEmpty);
+      final ir = result.widgets.single.ir;
+      final status = ir.fields.singleWhere((f) => f.name == 'status');
+      expect(status.initial, 'en marcha');
+      expect(ir.toJson()['update'], containsPair('channel', 'CounterHostApi.updateState'));
+      expect(ir.toJson()['storage'], containsPair('statusKey', 'app.counter__status'));
+    });
+
+    test('accepts {status} references in display templates', () {
+      final result = extractWidgets('''
+const w = CounterWidgetDefinition(
+  id: 'app.counter', initialValue: 0, type: CounterValueType.integer,
+  displayTemplate: '{value}/6 · {status}');
+''');
+      expect(result.diagnostics, isEmpty);
+    });
+
   group('emit', () {
     test('emits deterministic IR json and a typed controller', () {
       final ir = extractWidgets(validDeclaration).widgets.single.ir;
       final json1 = emitIrJson(ir);
       final json2 = emitIrJson(ir);
       expect(json1, json2);
-      expect(json1, contains('"irVersion": 1'));
+      expect(json1, contains('"irVersion": 2'));
       expect(json1, contains('"kind": "counter"'));
       expect(json1, contains('"key": "flutter_native_widgets.counter"'));
+      expect(json1, contains('"statusKey": "flutter_native_widgets.counter__status"'));
 
       final controller = emitCounterController(ir);
       expect(controller, contains('final class CounterWidgetController'));
@@ -145,7 +171,7 @@ const w = CounterWidgetDefinition(id: 'counter', initialValue: 0, type: CounterV
       expect(
         controller,
         contains(
-          'CounterWidgets.update(widgetId, value, min: minValue, max: maxValue)',
+          'CounterWidgets.update(widgetId, value, min: minValue, max: maxValue, status: status)',
         ),
       );
       expect(controller, contains('Future<int> increment('));

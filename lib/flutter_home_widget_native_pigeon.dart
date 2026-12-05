@@ -21,4 +21,14 @@ class PigeonFlutterNativeWidgets extends FlutterNativeWidgetsPlatform {
   Future<int?> readCounter(String id) {
     return _hostApi.read(id);
   }
+
+  @override
+  Future<void> updateWidgetState(String id, int? value, String? status) {
+    return _hostApi.updateState(id, value, status);
+  }
+
+  @override
+  Future<String?> readWidgetStatus(String id) {
+    return _hostApi.readStatus(id);
+  }
 }

@@ -19,6 +19,21 @@ class MockFlutterNativeWidgetsPlatform
 
   @override
   Future<int?> readCounter(String id) => Future.value(7);
+
+  String? lastStatus;
+  bool stateUsed = false;
+
+  @override
+  Future<void> updateWidgetState(String id, int? value, String? status) {
+    stateUsed = true;
+    lastId = id;
+    lastValue = value;
+    lastStatus = status;
+    return Future.value();
+  }
+
+  @override
+  Future<String?> readWidgetStatus(String id) => Future.value('en marcha');
 }
 
 void main() {
@@ -36,6 +51,44 @@ void main() {
 
     expect(fakePlatform.lastId, 'flutter_native_widgets.counter');
     expect(fakePlatform.lastValue, 3);
+  });
+
+  test('update with status writes both atomically through updateState', () async {
+    final fakePlatform = MockFlutterNativeWidgetsPlatform();
+    FlutterNativeWidgetsPlatform.instance = fakePlatform;
+
+    await CounterWidgets.update('app.counter', 4, status: 'casi listo');
+
+    expect(fakePlatform.stateUsed, isTrue);
+    expect(fakePlatform.lastValue, 4);
+    expect(fakePlatform.lastStatus, 'casi listo');
+  });
+
+  test('update without status keeps the legacy counter channel', () async {
+    final fakePlatform = MockFlutterNativeWidgetsPlatform();
+    FlutterNativeWidgetsPlatform.instance = fakePlatform;
+
+    await CounterWidgets.update('app.counter', 4);
+
+    expect(fakePlatform.stateUsed, isFalse);
+  });
+
+  test('updateStatus writes only the status piece', () async {
+    final fakePlatform = MockFlutterNativeWidgetsPlatform();
+    FlutterNativeWidgetsPlatform.instance = fakePlatform;
+
+    await CounterWidgets.updateStatus('app.counter', 'listo');
+
+    expect(fakePlatform.stateUsed, isTrue);
+    expect(fakePlatform.lastValue, isNull);
+    expect(fakePlatform.lastStatus, 'listo');
+  });
+
+  test('readStatus delegates to the platform', () async {
+    final fakePlatform = MockFlutterNativeWidgetsPlatform();
+    FlutterNativeWidgetsPlatform.instance = fakePlatform;
+
+    expect(await CounterWidgets.readStatus('app.counter'), 'en marcha');
   });
 
   test('update rejects values outside the agreed range', () {

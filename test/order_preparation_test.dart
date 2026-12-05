@@ -8,6 +8,7 @@ import '../example/order/lib/order_preparation.dart';
 
 class FakeBridge extends FlutterNativeWidgetsPlatform {
   final values = <String, int>{};
+  final statuses = <String, String>{};
   final updates = <String>[];
 
   @override
@@ -18,6 +19,22 @@ class FakeBridge extends FlutterNativeWidgetsPlatform {
     values[id] = value;
     updates.add('$id=$value');
   }
+
+  @override
+  Future<void> updateWidgetState(String id, int? value, String? status) async {
+    // Atomic write: both pieces land before either is observable.
+    if (value != null) {
+      values[id] = value;
+      updates.add('$id=$value');
+    }
+    if (status != null) {
+      statuses[id] = status;
+      updates.add('$id~"$status"');
+    }
+  }
+
+  @override
+  Future<String?> readWidgetStatus(String id) async => statuses[id];
 }
 
 class MemCache implements OrderCache {
@@ -580,5 +597,42 @@ void main() {
         expect(bridge.values['flutter_native_widgets.order.line.l1'], 1);
       },
     );
+  });
+
+  test('sync escribe valor y nota atómicamente y el estado sobrevive al total', () async {
+    await preparation.restore();
+    final outcome = await preparation.applySampleSeed();
+    expect(outcome, OrderSyncResult.applied);
+    final wid = OrderWidgetController.widgetId;
+    expect(bridge.values[wid], 2);
+    expect(bridge.statuses[wid], 'en preparación');
+    // La escritura atómica registra el valor antes que las líneas.
+    final aggIndex = bridge.updates.indexOf('$wid=2');
+    final lineIndex = bridge.updates.indexWhere((e) => e.contains('.line.'));
+    expect(aggIndex, lessThan(lineIndex));
+
+    // Actualizar solo el número conserva el estado almacenado.
+    await preparation.prepare(0);
+    expect(bridge.statuses[wid], 'en preparación');
+  });
+
+  test('markStatus escribe solo el estado y conserva el valor', () async {
+    await preparation.restore();
+    await preparation.applySampleSeed();
+    final before = bridge.values[OrderWidgetController.widgetId];
+    await preparation.markStatus('listo para recoger');
+    final wid = OrderWidgetController.widgetId;
+    expect(bridge.statuses[wid], 'listo para recoger');
+    expect(bridge.values[wid], before);
+    expect(preparation.statusNote, 'listo para recoger');
+  });
+
+  test('la actualización de muestra 4/6 cambia valor y estado', () async {
+    await preparation.restore();
+    await preparation.applySampleSeed();
+    await preparation.applySampleUpdate();
+    final wid = OrderWidgetController.widgetId;
+    expect(bridge.values[wid], 4);
+    expect(bridge.statuses[wid], 'casi listo');
   });
 }

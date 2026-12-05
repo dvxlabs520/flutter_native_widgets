@@ -16,4 +16,5 @@ const counterWidget = CounterWidgetDefinition(
   min: 0,
   max: 99,
   title: 'Contador',
+  initialStatus: 'en marcha',
 );

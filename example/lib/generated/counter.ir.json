@@ -1,5 +1,5 @@
 {
-  "irVersion": 1,
+  "irVersion": 2,
   "kind": "counter",
   "id": "flutter_native_widgets.counter",
   "displayName": "Contador",
@@ -10,6 +10,11 @@
       "initial": 0,
       "min": 0,
       "max": 99
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "initial": "en marcha"
     }
   ],
   "layout": {
@@ -35,11 +40,12 @@
     ]
   },
   "update": {
-    "channel": "CounterHostApi.update",
+    "channel": "CounterHostApi.updateState",
     "codec": "pigeon",
     "arguments": [
       "id",
-      "value"
+      "value",
+      "status"
     ]
   },
   "storage": {
@@ -49,6 +55,7 @@
     },
     "android": {
       "container": "sharedPreferences"
-    }
+    },
+    "statusKey": "flutter_native_widgets.counter__status"
   }
 }

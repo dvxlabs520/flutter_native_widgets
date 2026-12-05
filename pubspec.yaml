@@ -1,6 +1,6 @@
 name: flutter_home_widget_native
 description: Generate native WidgetKit and Jetpack Glance counters from one Dart definition and update home-screen widgets from Flutter with a typed controller.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/dvxlabs520/flutter_native_widgets
 
 environment:

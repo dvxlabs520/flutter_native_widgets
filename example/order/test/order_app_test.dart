@@ -12,12 +12,22 @@ import '../lib/order_preparation.dart';
 
 class PuenteDePrueba extends FlutterNativeWidgetsPlatform {
   final valores = <String, int>{};
+  final estados = <String, String>{};
   @override
   Future<int?> readCounter(String key) async => valores[key];
   @override
   Future<void> updateCounter(String key, int value) async {
     valores[key] = value;
   }
+
+  @override
+  Future<void> updateWidgetState(String key, int? value, String? status) async {
+    if (value != null) valores[key] = value;
+    if (status != null) estados[key] = status;
+  }
+
+  @override
+  Future<String?> readWidgetStatus(String key) async => estados[key];
 }
 
 /// Reproduce an unwritable iOS Documents directory. An absent HOME previously
