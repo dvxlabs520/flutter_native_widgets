@@ -115,30 +115,6 @@ cp -R "$NATIVE_DIR/android/app/src/main/kotlin/"* "$HOST_DIR/android/app/src/mai
 cp -R "$NATIVE_DIR/android/app/src/main/res/"* "$HOST_DIR/android/app/src/main/res/"
 python3 - "$HOST_DIR" <<PYX
 
-# Ejemplo de pedido: cleartext de desarrollo acotado a 10.0.2.2/localhost.
-if [ "$EXAMPLE" = "order" ]; then
-  mkdir -p "$HOST_DIR/android/app/src/main/res/xml"
-  cat > "$HOST_DIR/android/app/src/main/res/xml/network_security_config.xml" <<'NSC'
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Solo desarrollo local del ejemplo de pedido: permite HTTP hacia el host
-     del emulador y localhost. No abre cleartext para ningún otro destino. -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.0.2.2</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
-</network-security-config>
-NSC
-  python3 - "$HOST_DIR" <<'PYNSC'
-import sys
-m = f"{sys.argv[1]}/android/app/src/main/AndroidManifest.xml"
-t = open(m).read()
-if "networkSecurityConfig" not in t:
-    t = t.replace("<application", '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
-    open(m, "w").write(t)
-PYNSC
-fi
 import re, sys
 host = sys.argv[1]
 manifest = f"{host}/android/app/src/main/AndroidManifest.xml"
@@ -182,6 +158,31 @@ if "kotlin.plugin.compose" not in text:
 open(gradle, "w").write(text)
 print("snippets Android aplicados")
 PYX
+
+# Ejemplo de pedido: cleartext de desarrollo acotado a 10.0.2.2/localhost.
+if [ "$EXAMPLE" = "order" ]; then
+  mkdir -p "$HOST_DIR/android/app/src/main/res/xml"
+  cat > "$HOST_DIR/android/app/src/main/res/xml/network_security_config.xml" <<'NSC'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo desarrollo local del ejemplo de pedido: permite HTTP hacia el host
+     del emulador y localhost. No abre cleartext para ningún otro destino. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>
+NSC
+  python3 - "$HOST_DIR" <<'PYNSC'
+import sys
+m = f"{sys.argv[1]}/android/app/src/main/AndroidManifest.xml"
+t = open(m).read()
+if "networkSecurityConfig" not in t:
+    t = t.replace("<application", '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
+    open(m, "w").write(t)
+PYNSC
+fi
 
 echo "== copiando fuentes nativas iOS al host"
 EXT_NAME="$(ls "$NATIVE_DIR/ios" | grep -v -e '\.entitlements' -e 'INTEGRATION' | head -1)"
