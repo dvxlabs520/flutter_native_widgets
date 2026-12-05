@@ -105,12 +105,18 @@ print("snippets Android aplicados")
 PYX
 
 echo "== copiando fuentes nativas iOS al host"
-mkdir -p "$HOST_DIR/ios/CounterWidget"
-cp "$NATIVE_DIR/ios/CounterWidget/"* "$HOST_DIR/ios/CounterWidget/"
+EXT_NAME="$(ls "$NATIVE_DIR/ios" | grep -v -e '\.entitlements' -e 'INTEGRATION' | head -1)"
+mkdir -p "$HOST_DIR/ios/$EXT_NAME"
+cp "$NATIVE_DIR/ios/$EXT_NAME/"* "$HOST_DIR/ios/$EXT_NAME/"
 cp "$NATIVE_DIR/ios/App.entitlements" "$HOST_DIR/ios/App.entitlements"
-# El wiring del target Xcode (App Group, fases, embed) lo automatiza
-# tool/ios_add_counter_widget.rb adaptado al host, o los pasos de
-# generated/native/ios/INTEGRATION.md en la máquina con Xcode.
+
+echo "== wiring del target Xcode (tool/ios_wire_widget_extension.rb)"
+if ruby -e 'require "xcodeproj"; require "plist"' 2>/dev/null; then
+  ruby "$REPO_ROOT/tool/ios_wire_widget_extension.rb" "$HOST_DIR/ios" "$EXT_NAME" "$APP_GROUP"
+else
+  echo "aviso: faltan las gemas xcodeproj/plist; el wiring del target queda"
+  echo "       para los pasos de generated/native/ios/INTEGRATION.md."
+fi
 
 echo "== verificación del host: pub get, analyze, test"
 (cd "$HOST_DIR" && flutter pub get >/dev/null && dart analyze && flutter test)
@@ -123,13 +129,23 @@ if [ "$BUILD" = "1" ]; then
     echo "== flutter build apk --debug"
     (cd "$HOST_DIR" && flutter build apk --debug)
   fi
-  if xcodebuild -version >/dev/null 2>&1; then
-    echo "== flutter build ios --no-codesign"
-    (cd "$HOST_DIR" && flutter build ios --no-codesign)
+  # Xcode completo se detecta por /Applications/Xcode.app y se usa con
+  # DEVELOPER_DIR local al proceso: no hace falta xcode-select del sistema.
+  XCODE_DIR="/Applications/Xcode.app/Contents/Developer"
+  if [ -d "$XCODE_DIR" ]; then
+    echo "== flutter build ios --simulator --no-codesign (DEVELOPER_DIR local)"
+    (cd "$HOST_DIR" && DEVELOPER_DIR="$XCODE_DIR" flutter build ios --simulator --no-codesign)
+    APPEX="$(find "$HOST_DIR/build/ios" -path "*Runner.app/PlugIns/$EXT_NAME.appex" -maxdepth 4 -print -quit 2>/dev/null)"
+    if [ -d "$APPEX" ]; then
+      echo "verificado: extensión embebida en $APPEX"
+    else
+      echo "error: no se encontró Runner.app/PlugIns/$EXT_NAME.appex tras el build" >&2
+      exit 1
+    fi
   else
-    echo "aviso: sin Xcode completo no se compila iOS en esta máquina."
-    echo "       En la máquina con Xcode: añadir el target de extensión WidgetKit"
-    echo "       con el App Group $APP_GROUP siguiendo qa/e2e/ios_widgetkit_counter.md"
+    echo "aviso: no hay Xcode completo en /Applications/Xcode.app;"
+    echo "       se omite la compilación iOS. El wiring del target ya quedó hecho"
+    echo "       y los pasos manuales están en generated/native/ios/INTEGRATION.md."
   fi
 fi
 

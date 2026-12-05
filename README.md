@@ -50,8 +50,14 @@ ver `example/lib/main.dart`.
 
 ```bash
 tool/reproduce_host.sh            # monta el host en un directorio temporal
-tool/reproduce_host.sh --build    # además compila el APK si hay Android SDK
+tool/reproduce_host.sh --build    # además compila el APK y el build iOS de simulador
 ```
+
+Requisitos del build: Android SDK para el APK con un JDK 17+ en `JAVA_HOME`
+(Gradle no trae Java), y Xcode completo en `/Applications/Xcode.app` para el
+build iOS — el script lo usa con `DEVELOPER_DIR` local al proceso, sin
+cambiar el `xcode-select` del sistema, y verifica que la extensión
+`CounterWidget.appex` queda embebida en `Runner.app/PlugIns`.
 
 El script crea una app Flutter temporal fuera del repositorio, copia las
 fuentes del ejemplo, ejecuta `fnw generate` dentro del host, copia las

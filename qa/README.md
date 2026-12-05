@@ -35,4 +35,4 @@ Siguiendo los documentos de `e2e/`. Cubren la secuencia de aceptación del plan:
 ## Estado
 
 - Casos de definición: preparados y pasando (verificado el 2026-12-05 con Flutter 3.50.1 en esta máquina).
-- E2E en dispositivo o simulador: pendiente de los hitos 2–4 (generador y proyectos anfitriones). Esta máquina no tiene Xcode completo (solo CommandLineTools) ni Android SDK, así que la ejecución en iOS y Android queda para la máquina que tenga esas toolchains.
+- E2E en dispositivo o simulador: las toolchains ya están en esta máquina — Xcode completo en /Applications/Xcode.app y Android SDK en ~/Library/Android/sdk. Gradle necesita un JDK 17+; no hay Java de sistema, pero hay un JDK 21 portátil usable vía JAVA_HOME (ver README raíz). El ejemplo reproducible end-to-end es `tool/reproduce_host.sh --build` (APK Android y build iOS de simulador con la extensión embebida).
