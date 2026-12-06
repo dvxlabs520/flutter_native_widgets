@@ -1,6 +1,6 @@
 # Flutter Native Widgets 0.1.0 contract
 
-This contract specifies the Dart definition, the `fnw` output, and the inputs consumed by the WidgetKit (Swift) and Glance (Kotlin) generators. See [milestone 1](PLAN-0.1.0.md) and the [QA reference API](qa/definition_api/native_widget_definition.dart).
+This contract specifies the Dart definition, the `fnw` output, and the inputs consumed by the WidgetKit (Swift) and Glance (Kotlin) generators.
 
 ## Dart definition
 

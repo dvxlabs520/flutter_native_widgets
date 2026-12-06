@@ -82,7 +82,7 @@ tool/reproduce_host.sh --build   # Also build for Android and the iOS Simulator 
 
 Android builds require the Android SDK and JDK 17 or later. The iOS setup uses Xcode and the `xcodeproj` and `plist` Ruby gems to add the WidgetKit extension. The build checks that the app embeds the extension.
 
-The script creates a temporary host outside the repository, copies the example, runs `fnw generate`, integrates the generated native sources, resolves dependencies, analyzes the app, and runs its tests. See the [QA guides](qa/README.md) for home screen checks.
+The script creates a temporary host outside the repository, copies the example, runs `fnw generate`, integrates the generated native sources, resolves dependencies, analyzes the app, and runs its tests.
 
 ## Repository layout
 
@@ -92,8 +92,8 @@ The script creates a temporary host outside the repository, copies the example, 
 | `bin/fnw.dart` | Command-line interface |
 | `example/lib/` | Counter definition, example app, and generated files |
 | `example/android/` and `example/ios/` | Reference native host projects |
-| `qa/` | Definition checks and end-to-end test guides |
+| `qa/` | Definition fixtures and checks |
 | `tool/reproduce_host.sh` | Temporary host setup and build script |
 | `contract/` | JSON schema for the intermediate representation |
 
-See the [generation and runtime contract](CONTRACT-0.2.0.md), built additively on the historical [0.1.0 contract](CONTRACT-0.1.0.md), and the [0.1.0 release plan](PLAN-0.1.0.md).
+See the [generation and runtime contract](CONTRACT-0.2.0.md), built additively on the historical [0.1.0 contract](CONTRACT-0.1.0.md).

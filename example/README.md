@@ -22,4 +22,4 @@ tool/reproduce_host.sh           # Create, analyze, and test the temporary host.
 tool/reproduce_host.sh --build   # Also build with the available platform tools.
 ```
 
-Follow the [QA guides](../qa/README.md) to check the initial value, the transitions from 0 to 1 to 2, and persistence after closing the app.
+Add the widget to the home screen and increment the counter twice. It should show 0, then 1, then 2. Close and reopen the app to confirm that the value persists.

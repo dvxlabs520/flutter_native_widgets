@@ -1,4 +1,4 @@
-/// Reference contract for milestone 1 of `PLAN-0.1.0.md`. QA uses it to specify the
+/// Reference contract for definition checks. The fixtures use it to specify the
 /// ID, initial value, type, range, and update call for valid and invalid fixtures.
 /// The package generator and runtime define the shipping API.
 library;
