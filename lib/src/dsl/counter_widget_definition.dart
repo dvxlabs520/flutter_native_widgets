@@ -8,7 +8,6 @@ enum CounterValueType { integer }
 /// This is the declarative DSL: one `const` object declares the whole widget. The
 /// `fnw` CLI reads the declaration statically (without executing it), emits
 /// the IR consumed by the native generators and a typed Dart controller.
-/// See CONTRACT-0.1.0.md and its additive extension CONTRACT-0.2.0.md.
 ///
 /// References to fields are checked by the type system itself — reading a
 /// getter that does not exist (for example `definition.foo`) is a

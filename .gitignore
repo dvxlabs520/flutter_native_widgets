@@ -22,6 +22,9 @@ android/local.properties
 # Local state for the optional demo server.
 /example/order/server/order_state.json
 
-# Internal release plans and QA notes.
+# Internal planning, specifications, agent instructions and QA notes.
 /PLAN-*.md
+/CONTRACT-*.md
+AGENTS.md
+CLAUDE.md
 /qa/**/*.md

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'generated/counter_controller.dart';
 
 /// Typed controller generated from `counter_widget_definition.dart`. It binds the
-/// counter ID, range, and initial value specified in CONTRACT-0.1.0.md.
+/// counter ID, range, and initial value from that definition.
 const counterController = CounterWidgetController();
 
 void main() {

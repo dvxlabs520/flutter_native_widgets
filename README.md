@@ -96,4 +96,4 @@ The script creates a temporary host outside the repository, copies the example, 
 | `tool/reproduce_host.sh` | Temporary host setup and build script |
 | `contract/` | JSON schema for the intermediate representation |
 
-See the [generation and runtime contract](CONTRACT-0.2.0.md), built additively on the historical [0.1.0 contract](CONTRACT-0.1.0.md).
+The [JSON schema](contract/widget-ir.schema.json) describes the output of `fnw generate`.

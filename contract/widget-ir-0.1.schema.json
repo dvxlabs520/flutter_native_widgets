@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openbot.dev/flutter_home_widget_native/widget-ir-0.1.schema.json",
   "title": "flutter_home_widget_native Widget IR",
-  "description": "Intermediate representation emitted by `fnw generate` and consumed by the Swift/Kotlin generators. See CONTRACT-0.1.0.md. Historical copy of the 0.1.0 schema (irVersion 1).",
+  "description": "Intermediate representation emitted by `fnw generate` and consumed by the Swift/Kotlin generators. Historical copy of the 0.1.0 schema (irVersion 1).",
   "type": "object",
   "required": [
     "irVersion",

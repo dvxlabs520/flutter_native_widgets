@@ -1,6 +1,6 @@
 import 'package:pigeon/pigeon.dart';
 
-// Typed contract (see CONTRACT-0.1.0.md and CONTRACT-0.2.0.md). Regenerate bindings after editing:
+// Native widget API. Regenerate bindings after editing:
 // dart run pigeon --input pigeon/messages.dart
 
 @ConfigurePigeon(

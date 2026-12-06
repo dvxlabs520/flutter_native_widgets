@@ -10,7 +10,7 @@ import 'package:flutter_home_widget_native/flutter_home_widget_native.dart';
 final class CounterWidgetController {
   const CounterWidgetController();
 
-  /// Widget identifier agreed in CONTRACT-0.1.0.md/CONTRACT-0.2.0.md.
+  /// Widget identifier from the Dart definition.
   static const String widgetId = 'flutter_native_widgets.counter';
 
   /// Bounds and fallback of the counter field `value`.

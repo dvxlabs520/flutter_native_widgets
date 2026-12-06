@@ -1,4 +1,4 @@
-/// Canonical 0.1.0 counter declaration (CONTRACT-0.1.0.md).
+/// Example counter definition for version 0.1.0.
 ///
 /// Compile it with:
 ///   dart run flutter_home_widget_native:fnw generate example/lib/counter_widget_definition.dart

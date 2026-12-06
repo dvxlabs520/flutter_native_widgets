@@ -5,7 +5,6 @@ export 'flutter_home_widget_native_definition.dart';
 /// Typed API for home screen counters in version 0.1.0.
 ///
 /// The runtime writes to shared native storage before requesting a widget refresh.
-/// See CONTRACT-0.1.0.md and CONTRACT-0.2.0.md.
 abstract final class CounterWidgets {
   /// Persists [value] for widget [id] and requests a refresh.
   ///

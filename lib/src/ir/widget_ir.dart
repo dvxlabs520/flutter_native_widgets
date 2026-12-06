@@ -3,8 +3,7 @@
 /// The IR is the contract handed to the native generators (WidgetKit/Swift
 /// and Glance/Kotlin). It is pure Dart: no Flutter and no compiler imports,
 /// so both the DSL and the runtime can build it. The serialized form is
-/// specified by contract/widget-ir.schema.json, CONTRACT-0.1.0.md and its
-/// additive extension CONTRACT-0.2.0.md.
+/// specified by contract/widget-ir.schema.json.
 library;
 
 /// JSON scalar type names used by [IrField.type].

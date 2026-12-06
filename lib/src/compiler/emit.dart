@@ -49,7 +49,7 @@ String emitCounterController(WidgetIr ir) {
     ..writeln('final class ${base}WidgetController {')
     ..writeln('  const ${base}WidgetController();')
     ..writeln()
-    ..writeln("  /// Widget identifier agreed in CONTRACT-0.1.0.md/CONTRACT-0.2.0.md.")
+    ..writeln("  /// Widget identifier from the Dart definition.")
     ..writeln("  static const String widgetId = '${ir.id}';")
     ..writeln()
     ..writeln('  /// Bounds and fallback of the counter field `value`.')

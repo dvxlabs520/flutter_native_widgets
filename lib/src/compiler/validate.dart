@@ -109,7 +109,7 @@ List<Diagnostic> validateIr(WidgetIr ir) {
 
   checkNode(ir.layout, 'layout');
 
-  // Contract checks for irVersion 2 (CONTRACT-0.2.0.md): storage keys belong to
+  // Checks for irVersion 2: storage keys belong to
   // the widget id, the status field is a string, and the update channel is the
   // atomic state write.
   if (WidgetIr.version >= 2) {
